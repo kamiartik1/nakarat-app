@@ -6,7 +6,7 @@ Scan a card and the song starts on this phone through the Spotify app. The hidde
 
 ## Install on one phone
 
-1. Copy `nakarat-beta-v3.apk` to the phone (USB, Drive, or a local file transfer).
+1. Copy `nakarat-beta-v4.apk` to the phone (USB, Drive, or a local file transfer).
 2. On the phone, open the APK. If Android asks, allow installs from that source.
 3. Launch **Nakarat**.
 

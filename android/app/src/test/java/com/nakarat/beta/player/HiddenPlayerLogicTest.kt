@@ -1,6 +1,7 @@
 package com.nakarat.beta.player
 
 import com.nakarat.beta.data.GameMode
+import com.nakarat.beta.player.PlaybackProgressClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +47,17 @@ class HiddenPlayerLogicTest {
         assertFalse(HiddenPlayerLogic.shouldStopPreview(29_999, GameMode.SHORT_PREVIEWS))
         assertTrue(HiddenPlayerLogic.shouldStopPreview(30_000, GameMode.SHORT_PREVIEWS))
         assertFalse(HiddenPlayerLogic.shouldStopPreview(45_000, GameMode.FULL_SONGS))
+    }
+
+    @Test
+    fun liveTickAdvancesFromPlaybackPosition() {
+        assertEquals(1_750, HiddenPlayerLogic.tickLive(1_500, 216_000, 250))
+        assertEquals(216_000, HiddenPlayerLogic.tickLive(215_900, 216_000, 500))
+        val clock = PlaybackProgressClock(nowMs = { 1_000L })
+        clock.resync(positionMs = 1_200, durationMs = 216_000, playing = true, nowMs = 1_000L)
+        assertEquals(1_550, clock.position(1_350L))
+        clock.resync(positionMs = 4_000, durationMs = 216_000, playing = true, nowMs = 2_000L)
+        assertEquals(4_000, clock.position(2_000L))
     }
 
     @Test

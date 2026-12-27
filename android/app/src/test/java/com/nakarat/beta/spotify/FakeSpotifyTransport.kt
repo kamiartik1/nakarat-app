@@ -27,6 +27,11 @@ class FakeSpotifyTransport : SpotifyTransport {
         private set
     var isPaused = true
         private set
+    var durationMs = 216_000
+    var lateFailureAfterConfirm = false
+
+    private var positionAnchorMs = 0
+    private var positionAnchorAt = 0L
 
     override fun connect() = connect(showAuthView = false)
 
@@ -61,8 +66,7 @@ class FakeSpotifyTransport : SpotifyTransport {
             accessToken = "fake-token"
         }
         if (wakeStartsRequestedTrack) {
-            currentURI = uri
-            isPaused = false
+            startTrack(uri)
         }
         publishState()
         return true
@@ -70,9 +74,12 @@ class FakeSpotifyTransport : SpotifyTransport {
 
     override suspend fun play(uri: String): Exception? {
         playURIs.add(uri)
-        currentURI = uri
-        isPaused = false
+        startTrack(uri)
         publishState()
+        if (lateFailureAfterConfirm) {
+            kotlinx.coroutines.delay(40)
+            return Exception("late wake timeout")
+        }
         return if (playCallbackFails) {
             Exception("End of stream.")
         } else {
@@ -81,11 +88,13 @@ class FakeSpotifyTransport : SpotifyTransport {
     }
 
     override suspend fun pause() {
+        positionAnchorMs = currentPosition()
         isPaused = true
         publishState()
     }
 
     override suspend fun resume() {
+        positionAnchorAt = System.currentTimeMillis()
         isPaused = false
         publishState()
     }
@@ -112,9 +121,30 @@ class FakeSpotifyTransport : SpotifyTransport {
         return PlaybackObservation(
             trackURI = uri,
             isPaused = isPaused,
-            positionMs = if (isPaused) 0 else 1500,
-            durationMs = 208_000,
+            positionMs = currentPosition(),
+            durationMs = durationMs,
         )
+    }
+
+    fun publishCurrentState() {
+        publishState()
+    }
+
+    private fun startTrack(uri: String) {
+        if (currentURI != uri) {
+            positionAnchorMs = 0
+        } else if (isPaused) {
+            positionAnchorMs = currentPosition()
+        }
+        currentURI = uri
+        isPaused = false
+        positionAnchorAt = System.currentTimeMillis()
+    }
+
+    private fun currentPosition(): Int {
+        if (isPaused) return positionAnchorMs.coerceAtLeast(0)
+        val elapsed = (System.currentTimeMillis() - positionAnchorAt).toInt().coerceAtLeast(0)
+        return (positionAnchorMs + elapsed).coerceAtMost(durationMs)
     }
 
     private fun publishState() {

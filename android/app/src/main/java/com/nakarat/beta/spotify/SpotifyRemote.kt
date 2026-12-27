@@ -7,6 +7,7 @@ import com.nakarat.beta.player.PlaybackConfirmation
 import com.nakarat.beta.player.PlaybackEvent
 import com.nakarat.beta.player.PlaybackObservation
 import com.nakarat.beta.player.PlaybackPhase
+import com.nakarat.beta.player.PlaybackProgressClock
 import com.nakarat.beta.player.PlaybackReconciler
 import com.nakarat.beta.player.PlaybackTiming
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +50,9 @@ class SpotifyRemote(
     private var playInFlight = false
     private var connectRetries = 0
     private var storedToken: String? = accessToken?.takeIf { it.isNotBlank() }
+    private var playGeneration = 0
+    private var confirmedGeneration = 0
+    private val progressClock = PlaybackProgressClock()
 
     init {
         transport.onConnected = { handleConnected() }
@@ -70,6 +74,9 @@ class SpotifyRemote(
             return PlaybackReconciler.confirm(requested, lastObservation) ==
                 PlaybackConfirmation.REQUESTED_TRACK_PLAYING
         }
+
+    val hasConfirmedPlayback: Boolean
+        get() = confirmedGeneration == playGeneration && playGeneration != 0 && isPlayingRequestedTrack
 
     suspend fun confirmRequestedTrackPlaying(trackId: String): Boolean {
         val uri = "spotify:track:$trackId"
@@ -112,6 +119,8 @@ class SpotifyRemote(
     fun disconnectUser() {
         pendingTrackURI = null
         authorizeInFlight = false
+        cancelPlayWork()
+        progressClock.reset()
         if (transport.isConnected) {
             transport.disconnect()
         }
@@ -126,6 +135,7 @@ class SpotifyRemote(
 
     fun appBecameActive() {
         connectIfPossible()
+        tickProgress()
         if (!(authorizeInFlight || _phase.value == PlaybackPhase.WAITING_FOR_SPOTIFY_RETURN ||
                 _phase.value == PlaybackPhase.RECONNECTING)
         ) {
@@ -144,6 +154,7 @@ class SpotifyRemote(
 
     suspend fun play(trackId: String) {
         val uri = "spotify:track:$trackId"
+        val generation = ++playGeneration
         pendingTrackURI = uri
         requestedTrackURI = uri
         _phase.value = PlaybackPhase.IDLE
@@ -164,30 +175,59 @@ class SpotifyRemote(
                         wakeAndConfirm(uri)
                     }
                 }
-                advance(PlaybackEvent.RequestedTrackPlaying)
-                _snapshot.value = _snapshot.value.copy(isPlaying = true)
+                if (generation != playGeneration) return
+                markConfirmed(generation)
                 refreshSnapshot()
             } catch (error: Exception) {
-                if (waitForRequestedTrack(uri, timing.confirmMs)) {
-                    advance(PlaybackEvent.RequestedTrackPlaying)
-                    _snapshot.value = _snapshot.value.copy(isPlaying = true)
+                if (generation != playGeneration) return
+                if (isPlayingRequestedTrack || waitForRequestedTrack(uri, timing.confirmMs)) {
+                    markConfirmed(generation)
                     return
                 }
+                if (hasConfirmedPlayback) return
                 if (_phase.value != PlaybackPhase.FAILED) {
                     advance(PlaybackEvent.RetriesExhausted)
                 }
                 throw error
             }
         } finally {
-            playInFlight = false
-            pendingTrackURI = null
+            if (generation == playGeneration) {
+                playInFlight = false
+                pendingTrackURI = null
+            }
         }
+    }
+
+    fun cancelPlayWork() {
+        playGeneration += 1
+        playInFlight = false
+        authorizeInFlight = false
+    }
+
+    /**
+     * A late wake timeout, retry, or play callback must not surface after the
+     * requested track is already confirmed playing.
+     */
+    fun applyLatePlaybackFailure(): Boolean {
+        if (isPlayingRequestedTrack || hasConfirmedPlayback || _phase.value == PlaybackPhase.PLAYING) {
+            markConfirmed(playGeneration)
+            return false
+        }
+        return true
     }
 
     suspend fun pause() {
         if (!transport.isConnected) return
         transport.pause()
-        _snapshot.value = _snapshot.value.copy(isPlaying = false)
+        refreshSnapshot()
+        if (_snapshot.value.isPlaying) {
+            progressClock.resync(
+                positionMs = _snapshot.value.progressMs,
+                durationMs = _snapshot.value.durationMs,
+                playing = false,
+            )
+            tickProgress()
+        }
     }
 
     suspend fun resume() {
@@ -203,7 +243,15 @@ class SpotifyRemote(
             }
         }
         transport.resume()
-        _snapshot.value = _snapshot.value.copy(isPlaying = true)
+        refreshSnapshot()
+        if (lastObservation == null) {
+            progressClock.resync(
+                positionMs = _snapshot.value.progressMs,
+                durationMs = _snapshot.value.durationMs,
+                playing = true,
+            )
+            tickProgress()
+        }
     }
 
     suspend fun restart() {
@@ -217,12 +265,22 @@ class SpotifyRemote(
         if (!_snapshot.value.isPlaying) {
             resume()
         }
-        _snapshot.value = _snapshot.value.copy(progressMs = 0, isPlaying = true)
+        progressClock.resync(positionMs = 0, durationMs = _snapshot.value.durationMs, playing = true)
+        tickProgress()
     }
 
     suspend fun refreshSnapshot() {
         if (!transport.isConnected) return
         transport.fetchPlayerState()?.let { apply(it) }
+        tickProgress()
+    }
+
+    fun tickProgress() {
+        if (progressClock.snapshot().durationMs == 0 && lastObservation == null) return
+        _snapshot.value = progressClock.snapshot()
+        if (isPlayingRequestedTrack) {
+            markConfirmed(playGeneration)
+        }
     }
 
     fun connectIfPossible() {
@@ -255,7 +313,7 @@ class SpotifyRemote(
                 callbackFailed = lastCallbackFailed,
                 attempt = attempt,
             )
-            if (confirmed || decision == PlaybackAttemptDecisionSuccess) {
+            if (confirmed || isPlayingRequestedTrack || decision == PlaybackAttemptDecisionSuccess) {
                 return
             }
             if (decision == com.nakarat.beta.player.PlaybackAttemptDecision.FAILED) break
@@ -272,7 +330,7 @@ class SpotifyRemote(
             return
         }
 
-        if (waitForRequestedTrack(uri, timing.confirmMs)) {
+        if (waitForRequestedTrack(uri, timing.confirmMs) || isPlayingRequestedTrack) {
             return
         }
         throw SpotifyRemoteException(
@@ -319,7 +377,10 @@ class SpotifyRemote(
                 delay(timing.pollMs)
             }
 
-            if (waitForRequestedTrack(uri, timing.confirmMs)) {
+            if (waitForRequestedTrack(uri, timing.confirmMs) || isPlayingRequestedTrack) {
+                return
+            }
+            if (!applyLatePlaybackFailure()) {
                 return
             }
             advance(PlaybackEvent.RetriesExhausted)
@@ -403,11 +464,27 @@ class SpotifyRemote(
 
     private fun apply(observation: PlaybackObservation) {
         lastObservation = observation
-        _snapshot.value = HiddenPlayerLogic.snapshot(
-            isPaused = observation.isPaused,
+        progressClock.resync(
             positionMs = observation.positionMs,
             durationMs = observation.durationMs,
+            playing = !observation.isPaused,
         )
+        _snapshot.value = progressClock.snapshot()
+        if (isPlayingRequestedTrack) {
+            markConfirmed(playGeneration)
+        }
+    }
+
+    private fun markConfirmed(generation: Int) {
+        if (generation != playGeneration) return
+        confirmedGeneration = generation
+        advance(PlaybackEvent.RequestedTrackPlaying)
+        val current = progressClock.snapshot()
+        _snapshot.value = if (current.durationMs > 0 || lastObservation != null) {
+            current.copy(isPlaying = true)
+        } else {
+            _snapshot.value.copy(isPlaying = true)
+        }
     }
 
     private fun advance(event: PlaybackEvent) {

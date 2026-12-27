@@ -115,13 +115,18 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                             progressMs = snapshot.progressMs.toLong(),
                             durationMs = snapshot.durationMs.toLong(),
                             demo = false,
+                            busy = false,
                         ),
-                        playerError = if (snapshot.isPlaying && spotify.isPlayingRequestedTrack) {
+                        playerError = if (requestedTrackConfirmedPlaying()) {
                             null
                         } else {
                             it.playerError
                         },
                     )
+                }
+                if (requestedTrackConfirmedPlaying()) {
+                    scanController.syncFromRemote()
+                    startProgressLoop()
                 }
             }
         }
@@ -137,6 +142,8 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     private var currentTrackId: String? = null
     private var progressJob: Job? = null
     private var previewJob: Job? = null
+    private var scanJob: Job? = null
+    private var playGeneration = 0
     private var lastPlayRequestTrackId: String? = null
 
     fun setLanguage(language: AppLanguage) = viewModelScope.launch { prefs.setLanguage(language) }
@@ -209,6 +216,17 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
 
     fun appBecameActive() {
         spotify.appBecameActive()
+        viewModelScope.launch {
+            runCatching { spotify.refreshSnapshot() }
+            spotify.tickProgress()
+            scanController.syncFromRemote()
+            if (requestedTrackConfirmedPlaying()) {
+                _session.update { it.copy(playerError = null) }
+            }
+            if (_session.value.player.isPlaying && !_session.value.player.demo) {
+                startProgressLoop()
+            }
+        }
     }
 
     fun appWentBackground() {
@@ -235,12 +253,15 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
 
     fun onQrScanned(raw: String, onReady: () -> Unit) {
         if (scanController.playInFlight || scanController.screen == ScanScreen.PLAYER) return
-        viewModelScope.launch {
+        val generation = ++playGeneration
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
             scanController.demoMode = settings.value.usesDemoPlayback
             scanController.screen = ScanScreen.SCANNER
             _session.update { it.copy(resolvingScan = true, scanError = null, showNoDevice = false, playerError = null) }
             try {
                 scanController.handleScan(raw) {
+                    if (generation != playGeneration) return@handleScan
                     currentTrackId = scanController.lastTrackId
                     lastPlayRequestTrackId = scanController.lastTrackId
                     _session.update {
@@ -260,24 +281,40 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     onReady()
+                    if (!settings.value.usesDemoPlayback) {
+                        startProgressLoop()
+                    }
+                }
+                if (generation != playGeneration) return@launch
+                val confirmed = requestedTrackConfirmedPlaying()
+                if (confirmed) {
+                    scanController.syncFromRemote()
                 }
                 _session.update {
                     it.copy(
                         resolvingScan = false,
-                        scanError = scanController.error,
+                        scanError = if (confirmed) null else scanController.error,
                         player = if (scanController.screen == ScanScreen.PLAYER) {
                             it.player.copy(
-                                isPlaying = scanController.player.isPlaying,
+                                isPlaying = scanController.player.isPlaying || confirmed,
+                                progressMs = scanController.player.progressMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.progressMs,
+                                durationMs = scanController.player.durationMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.durationMs,
                                 busy = false,
                                 demo = settings.value.usesDemoPlayback,
                             )
                         } else {
                             it.player
                         },
-                        playerError = if (scanController.screen == ScanScreen.PLAYER) scanController.error else null,
+                        playerError = when {
+                            scanController.screen != ScanScreen.PLAYER -> null
+                            confirmed -> null
+                            else -> scanController.error
+                        },
                     )
                 }
-                if (scanController.screen == ScanScreen.PLAYER && scanController.error == null) {
+                if (scanController.screen == ScanScreen.PLAYER && (scanController.error == null || confirmed)) {
                     if (settings.value.usesDemoPlayback) {
                         startDemoPlayback()
                     } else {
@@ -286,9 +323,16 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             } catch (_: IOException) {
+                if (generation != playGeneration) return@launch
                 _session.update { it.copy(resolvingScan = false, scanError = ScanError.OFFLINE) }
                 scanDebouncer.release()
             } catch (_: Exception) {
+                if (generation != playGeneration) return@launch
+                if (requestedTrackConfirmedPlaying()) {
+                    _session.update { it.copy(resolvingScan = false, playerError = null, scanError = null) }
+                    startProgressLoop()
+                    return@launch
+                }
                 _session.update { it.copy(resolvingScan = false, scanError = ScanError.PLAYBACK_FAILED) }
                 scanDebouncer.release()
             }
@@ -323,7 +367,11 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                     startPreviewWatchIfNeeded()
                 }
             } catch (_: Exception) {
-                _session.update { it.copy(playerError = ScanError.PLAYBACK_FAILED) }
+                if (requestedTrackConfirmedPlaying()) {
+                    _session.update { it.copy(playerError = null) }
+                } else {
+                    _session.update { it.copy(playerError = ScanError.PLAYBACK_FAILED) }
+                }
             }
         }
     }
@@ -365,10 +413,11 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 startPreviewWatchIfNeeded()
                 onReady()
             } catch (_: Exception) {
-                if (spotify.confirmRequestedTrackPlaying(trackId)) {
+                if (spotify.confirmRequestedTrackPlaying(trackId) || requestedTrackConfirmedPlaying()) {
                     _session.update {
                         it.copy(resolvingScan = false, player = it.player.copy(isPlaying = true), playerError = null)
                     }
+                    startProgressLoop()
                     onReady()
                     return@launch
                 }
@@ -380,10 +429,13 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun leavePlayer() {
+        playGeneration += 1
+        scanJob?.cancel()
+        scanJob = null
         progressJob?.cancel()
         previewJob?.cancel()
         scanDebouncer.reset()
-        scanController.screen = ScanScreen.SCANNER
+        scanController.leavePlayer(toScanner = true)
         if (!_session.value.player.demo) {
             viewModelScope.launch { runCatching { spotify.pause() } }
         }
@@ -406,24 +458,45 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun startProgressLoop() {
-        progressJob?.cancel()
+        if (progressJob?.isActive == true) return
         progressJob = viewModelScope.launch {
+            var ticks = 0
             while (isActive && _session.value.player.isPlaying) {
-                delay(500)
+                delay(250)
+                ticks += 1
                 if (_session.value.player.demo) {
                     _session.update { state ->
                         val next = HiddenPlayerLogic.tickDemo(
                             progressMs = state.player.progressMs.toInt(),
                             durationMs = state.player.durationMs.toInt(),
+                            stepMs = 250,
                         )
                         state.copy(player = state.player.copy(progressMs = next.toLong()))
                     }
                 } else {
-                    runCatching { spotify.refreshSnapshot() }
+                    spotify.tickProgress()
+                    if (ticks % 4 == 0) {
+                        runCatching { spotify.refreshSnapshot() }
+                    }
+                    val snapshot = spotify.snapshot.value
+                    _session.update { state ->
+                        state.copy(
+                            player = state.player.copy(
+                                isPlaying = snapshot.isPlaying,
+                                progressMs = snapshot.progressMs.toLong(),
+                                durationMs = snapshot.durationMs.toLong().takeIf { it > 0 }
+                                    ?: state.player.durationMs,
+                            ),
+                            playerError = if (requestedTrackConfirmedPlaying()) null else state.playerError,
+                        )
+                    }
                 }
             }
         }
     }
+
+    private fun requestedTrackConfirmedPlaying(): Boolean =
+        spotify.isPlayingRequestedTrack || spotify.hasConfirmedPlayback
 
     private fun startPreviewWatchIfNeeded() {
         previewJob?.cancel()

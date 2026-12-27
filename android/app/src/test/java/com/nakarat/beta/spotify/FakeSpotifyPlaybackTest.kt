@@ -1,5 +1,6 @@
 package com.nakarat.beta.spotify
 
+import com.nakarat.beta.data.ScanError
 import com.nakarat.beta.player.ColdStartPlaybackMachine
 import com.nakarat.beta.player.PlaybackPhase
 import com.nakarat.beta.player.PlaybackTiming
@@ -149,6 +150,82 @@ class FakeSpotifyPlaybackTest {
         assertEquals("spotify:track:$trackB", fake.currentURI)
         assertTrue(remote.isPlayingRequestedTrack)
         assertTrue(elapsed < 1_000)
+    }
+
+    @Test
+    fun lateFailureAfterConfirmationShowsNoError() = runBlocking {
+        val fake = connectedFake()
+        fake.lateFailureAfterConfirm = true
+        val remote = remote(fake)
+        fake.connect()
+        val controller = ScanPlaybackController(remote, ScanDebouncer())
+        controller.screen = ScanScreen.SCANNER
+
+        controller.handleScan("https://open.spotify.com/track/$trackA")
+
+        assertEquals(ScanScreen.PLAYER, controller.screen)
+        assertNull(controller.error)
+        assertTrue(controller.player.isPlaying)
+        assertTrue(remote.isPlayingRequestedTrack)
+        assertEquals(PlaybackPhase.PLAYING, remote.phase.value)
+        assertFalse(ColdStartPlaybackMachine.mayShowPlaybackError(remote.phase.value))
+
+        controller.applyLatePlaybackFailure(ScanError.PLAYBACK_FAILED)
+
+        assertNull(controller.error)
+        assertTrue(controller.player.isPlaying)
+        assertEquals(PlaybackPhase.PLAYING, remote.phase.value)
+    }
+
+    @Test
+    fun bannerClearsWhenPlayerStateConfirmsRequestedTrack() = runBlocking {
+        val fake = killedFake()
+        val remote = remote(fake)
+        val controller = ScanPlaybackController(remote, ScanDebouncer())
+        controller.screen = ScanScreen.SCANNER
+
+        controller.handleScan("https://open.spotify.com/track/$trackA")
+        controller.error = ScanError.PLAYBACK_FAILED
+
+        fake.publishCurrentState()
+        controller.syncFromRemote()
+
+        assertNull(controller.error)
+        assertTrue(controller.player.isPlaying)
+        assertTrue(remote.isPlayingRequestedTrack)
+        assertTrue(controller.player.durationMs > 0)
+    }
+
+    @Test
+    fun progressAdvancesFromPlaybackPositionAndResyncs() = runBlocking {
+        val fake = connectedFake()
+        val remote = remote(fake)
+        fake.connect()
+
+        remote.play(trackA)
+        val started = remote.snapshot.value.progressMs
+        assertTrue(remote.snapshot.value.durationMs > 0)
+
+        delay(350)
+        remote.tickProgress()
+        val ticked = remote.snapshot.value.progressMs
+        assertTrue(ticked > started)
+
+        delay(200)
+        remote.refreshSnapshot()
+        val resynced = remote.snapshot.value.progressMs
+        assertTrue(resynced >= ticked - 50)
+
+        remote.pause()
+        val pausedAt = remote.snapshot.value.progressMs
+        delay(250)
+        remote.tickProgress()
+        assertEquals(pausedAt, remote.snapshot.value.progressMs)
+
+        remote.resume()
+        delay(250)
+        remote.tickProgress()
+        assertTrue(remote.snapshot.value.progressMs > pausedAt)
     }
 
     private fun killedFake() = FakeSpotifyTransport().apply {

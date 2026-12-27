@@ -32,6 +32,7 @@ class ScanPlaybackController(
         private set
     var lastTrackId: String? = null
         private set
+    private var playGeneration = 0
 
     suspend fun handleScan(raw: String, onPlayerOpened: () -> Unit = {}) {
         if (screen != ScanScreen.SCANNER) return
@@ -41,10 +42,34 @@ class ScanPlaybackController(
     }
 
     fun leavePlayer(toScanner: Boolean) {
+        playGeneration += 1
+        remote.cancelPlayWork()
         player = HiddenPlaybackSnapshot.idle
         error = null
         screen = if (toScanner) ScanScreen.SCANNER else ScanScreen.SCANNER
         if (toScanner) debouncer.reset()
+    }
+
+    fun syncFromRemote() {
+        player = remote.snapshot.value
+        if (remote.isPlayingRequestedTrack || remote.hasConfirmedPlayback) {
+            error = null
+            player = player.copy(isPlaying = true)
+        }
+    }
+
+    fun applyLatePlaybackFailure(failure: ScanError = ScanError.PLAYBACK_FAILED) {
+        syncFromRemote()
+        if (remote.isPlayingRequestedTrack || remote.hasConfirmedPlayback) {
+            error = null
+            return
+        }
+        if (!remote.applyLatePlaybackFailure()) {
+            error = null
+            return
+        }
+        error = failure
+        player = player.copy(isPlaying = false)
     }
 
     private suspend fun resolveAndPlay(raw: String, onPlayerOpened: () -> Unit) {
@@ -75,24 +100,29 @@ class ScanPlaybackController(
                 return
             }
 
+            val generation = ++playGeneration
             playInFlight = true
             try {
                 remote.play(trackId)
+                if (generation != playGeneration) return
+                syncFromRemote()
                 player = player.copy(isPlaying = true)
+                error = null
             } catch (failure: Exception) {
-                if (remote.confirmRequestedTrackPlaying(trackId)) {
-                    player = if (remote.snapshot.value.isPlaying) {
-                        remote.snapshot.value
-                    } else {
-                        player.copy(isPlaying = true)
-                    }
+                if (generation != playGeneration) return
+                if (remote.isPlayingRequestedTrack ||
+                    remote.hasConfirmedPlayback ||
+                    remote.confirmRequestedTrackPlaying(trackId)
+                ) {
+                    syncFromRemote()
                     error = null
                     return
                 }
-                player = player.copy(isPlaying = false)
-                error = map(failure)
+                applyLatePlaybackFailure(map(failure))
             } finally {
-                playInFlight = false
+                if (generation == playGeneration) {
+                    playInFlight = false
+                }
             }
         } finally {
             resolving = false

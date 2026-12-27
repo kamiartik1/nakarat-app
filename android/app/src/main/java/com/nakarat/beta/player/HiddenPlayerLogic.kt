@@ -49,6 +49,11 @@ object HiddenPlayerLogic {
         return (progressMs + stepMs).coerceAtMost(cap)
     }
 
+    fun tickLive(progressMs: Int, durationMs: Int, stepMs: Int): Int {
+        val next = (progressMs + stepMs.coerceAtLeast(0)).coerceAtLeast(0)
+        return if (durationMs > 0) next.coerceAtMost(durationMs) else next
+    }
+
     fun statusLabel(isPlaying: Boolean, playing: String, paused: String): String =
         if (isPlaying) playing else paused
 }
