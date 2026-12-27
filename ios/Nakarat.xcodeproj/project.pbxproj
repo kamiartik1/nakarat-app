@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0C46C116E9091E68ACE8BFDE /* NakaratApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD146CD3E0FDC64569A811FC /* NakaratApp.swift */; };
+		0C54EE5F496DE6DE79A61138 /* OnChangeCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B0D6E4B6BD8428C47F8685 /* OnChangeCompat.swift */; };
 		14A76A8A70C2CB06D17235CE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1239235684FBD054756796F /* Assets.xcassets */; };
 		25CA95C585995F355610CA81 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7AE0671F3FAC6E18FF528A /* AppPreferences.swift */; };
 		2AE012376AD3791F2D80CFB9 /* SpotifyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */; };
@@ -24,6 +25,7 @@
 		852E46BAA0435EE3DCD63309 /* SpotifyiOS in Frameworks */ = {isa = PBXBuildFile; productRef = C9E83FABFEFD691AD594D26B /* SpotifyiOS */; };
 		8A050FB57421324C0E9678B5 /* Poppins-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 70DD37D6F84BF5860A490B59 /* Poppins-Medium.ttf */; };
 		8B659D764F4BC0CBFD6D4BB9 /* SpotifyRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CD6778D10B7127446C626D /* SpotifyRemote.swift */; };
+		AAB65B30250929F8120132C6 /* AppModelScanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E4BF320132B92E72C35EE76 /* AppModelScanTests.swift */; };
 		B0C5B77437C1638C97D1C900 /* ScanDebouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 168021E1595B2324A130DE14 /* ScanDebouncer.swift */; };
 		BFC1A36581D120CEFE449C8B /* QrTrackParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */; };
 		C20B61945CAA058C7BAE9961 /* ScanDebouncerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */; };
@@ -46,9 +48,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		00B0D6E4B6BD8428C47F8685 /* OnChangeCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnChangeCompat.swift; sourceTree = "<group>"; };
 		0F5BEED854EF7EA292455581 /* QrTrackParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrTrackParser.swift; sourceTree = "<group>"; };
 		10BFFBDE11D8678D22E0B79A /* NakaratTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NakaratTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		168021E1595B2324A130DE14 /* ScanDebouncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanDebouncer.swift; sourceTree = "<group>"; };
+		2E4BF320132B92E72C35EE76 /* AppModelScanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelScanTests.swift; sourceTree = "<group>"; };
 		32CD6778D10B7127446C626D /* SpotifyRemote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyRemote.swift; sourceTree = "<group>"; };
 		3528BBAC228C1438E2ED1E3C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		460901CE84D9316E86B60FD2 /* Poppins-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Regular.ttf"; sourceTree = "<group>"; };
@@ -91,6 +95,7 @@
 			isa = PBXGroup;
 			children = (
 				F8A88A596B5CC526BE7667A4 /* Components.swift */,
+				00B0D6E4B6BD8428C47F8685 /* OnChangeCompat.swift */,
 				99BC8B90604F75AD449F55A6 /* RootView.swift */,
 			);
 			path = UI;
@@ -175,6 +180,7 @@
 		A74F936293F9C8056764BEF3 /* NakaratTests */ = {
 			isa = PBXGroup;
 			children = (
+				2E4BF320132B92E72C35EE76 /* AppModelScanTests.swift */,
 				DDC30CD385F6E14AF873DB5B /* HiddenPlayerLogicTests.swift */,
 				D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */,
 				52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */,
@@ -313,6 +319,7 @@
 				41AAA02A91C858E0BB3AA679 /* Copy.swift in Sources */,
 				41F3C090BC3E0D1C0AA4A8C2 /* HiddenPlayerLogic.swift in Sources */,
 				0C46C116E9091E68ACE8BFDE /* NakaratApp.swift in Sources */,
+				0C54EE5F496DE6DE79A61138 /* OnChangeCompat.swift in Sources */,
 				594D6E58B182A5D982428D98 /* QRScannerView.swift in Sources */,
 				E8C0A0C89352F70379ACF879 /* QrTrackParser.swift in Sources */,
 				4067EE28A847C52D6D274580 /* RootView.swift in Sources */,
@@ -327,6 +334,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AAB65B30250929F8120132C6 /* AppModelScanTests.swift in Sources */,
 				6F699B5055F3DF1AE8278EC4 /* HiddenPlayerLogicTests.swift in Sources */,
 				BFC1A36581D120CEFE449C8B /* QrTrackParserTests.swift in Sources */,
 				C20B61945CAA058C7BAE9961 /* ScanDebouncerTests.swift in Sources */,

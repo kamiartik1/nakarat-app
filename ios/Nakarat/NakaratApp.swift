@@ -12,7 +12,7 @@ struct NakaratApp: App {
                 .onOpenURL { url in
                     model.handleOpenURL(url)
                 }
-                .onChange(of: scenePhase) { phase in
+                .onChangeCompat(of: scenePhase) { phase in
                     model.scenePhaseChanged(phase)
                 }
         }

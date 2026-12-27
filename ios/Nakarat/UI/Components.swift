@@ -52,15 +52,23 @@ struct BrandLockup: View {
     var compact: Bool = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text("NAKARAT")
-                .font(Poppins.extraBold(compact ? 28 : 42))
-                .tracking(compact ? 4 : 6.5)
-                .foregroundStyle(Brand.text)
-            Capsule()
-                .fill(LinearGradient(colors: [Brand.crimson, Brand.amber], startPoint: .leading, endPoint: .trailing))
-                .frame(width: compact ? 42 : 52, height: 4)
-        }
+        Image("LogoLockupStackedDark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: compact ? 156 : 196)
+            .accessibilityLabel("NAKARAT")
+    }
+}
+
+struct BrandIcon: View {
+    var size: CGFloat = 240
+
+    var body: some View {
+        Image("LogoIconDark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityLabel("NAKARAT")
     }
 }
 
@@ -187,10 +195,7 @@ struct StatusPill: View {
 
 struct VinylView: View {
     var spinning: Bool = false
-    var variant: Variant = .label
     var size: CGFloat = 286
-
-    enum Variant { case label, player }
 
     @State private var rotation: Double = 0
 
@@ -234,44 +239,15 @@ struct VinylView: View {
                         )
                         .padding(CGFloat(10 + index * 5))
                 }
-                if variant == .player {
-                    Circle()
-                        .stroke(Brand.amber.opacity(0.42), lineWidth: 2.2)
-                        .padding(4)
-                    Circle()
-                        .stroke(Brand.amber.opacity(0.5), lineWidth: 1.6)
-                        .frame(width: size * 0.40, height: size * 0.40)
-                    Circle()
-                        .fill(Brand.crimson)
-                        .frame(width: size * 0.325, height: size * 0.325)
-                } else {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1, green: 122 / 255, blue: 69 / 255),
-                                    Brand.crimson,
-                                    Brand.amber,
-                                ],
-                                center: UnitPoint(x: 0.38, y: 0.32),
-                                startRadius: 4,
-                                endRadius: 70
-                            )
-                        )
-                        .frame(width: size * 0.35, height: size * 0.35)
-                    VStack(spacing: 8) {
-                        Text("45 RPM")
-                            .font(Poppins.bold(13))
-                            .tracking(1.6)
-                            .foregroundStyle(.white)
-                        Circle()
-                            .fill(Brand.canvas)
-                            .frame(width: 10, height: 10)
-                        Text("1950–2026")
-                            .font(Poppins.medium(11))
-                            .foregroundStyle(.white.opacity(0.94))
-                    }
-                }
+                Circle()
+                    .stroke(Brand.amber.opacity(0.42), lineWidth: 2.2)
+                    .padding(4)
+                Circle()
+                    .stroke(Brand.amber.opacity(0.5), lineWidth: 1.6)
+                    .frame(width: size * 0.40, height: size * 0.40)
+                Circle()
+                    .fill(Brand.crimson)
+                    .frame(width: size * 0.325, height: size * 0.325)
             }
             .frame(width: size, height: size)
             .rotationEffect(.degrees(rotation))
@@ -279,7 +255,7 @@ struct VinylView: View {
         }
         .frame(width: size, height: size)
         .onAppear { spinIfNeeded() }
-        .onChange(of: spinning) { _ in spinIfNeeded() }
+        .onChangeCompat(of: spinning) { _ in spinIfNeeded() }
     }
 
     private func spinIfNeeded() {
@@ -372,7 +348,7 @@ struct ScanIntroArt: View {
                     )
                 )
                 .frame(width: 280, height: 280)
-            VinylView(spinning: false, variant: .player, size: 168)
+            VinylView(spinning: false, size: 168)
             viewfinder
         }
         .frame(width: 250, height: 250)

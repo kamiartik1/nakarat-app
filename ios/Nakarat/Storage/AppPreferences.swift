@@ -47,5 +47,6 @@ enum AppPreferences {
 
     static func clearSpotify() {
         accessToken = nil
+        afterAuth = false
     }
 }

@@ -377,11 +377,11 @@ struct HomeScreen: View {
         NakaratBackground {
             VStack(spacing: 0) {
                 Spacer().frame(height: 18)
-                BrandLockup()
+                BrandLockup(compact: true)
                 TaglinePill(text: copy.tagline)
                     .padding(.top, 12)
                 Spacer()
-                VinylView(spinning: false, variant: .label, size: 286)
+                BrandIcon(size: 240)
                 Spacer()
                 PrimaryButton(title: copy.homePlay) {
                     model.openScanner()
@@ -511,9 +511,15 @@ struct ScannerScreen: View {
     var body: some View {
         ZStack {
             Brand.canvas.ignoresSafeArea()
-            QRScannerView(torchOn: model.torchOn) { value in
-                model.handleScan(value)
-            }
+            QRScannerView(
+                torchOn: model.torchOn,
+                onCode: { value in
+                    model.handleScan(value)
+                },
+                onAuthorization: { granted in
+                    model.cameraAuthorizationChanged(granted)
+                }
+            )
             .ignoresSafeArea()
             Brand.canvas.opacity(0.40).ignoresSafeArea()
 
@@ -577,7 +583,7 @@ struct ScannerScreen: View {
             .padding(.top, 12)
         }
         .onAppear {
-            model.cameraDenied = false
+            model.refreshCameraPermission()
         }
     }
 }
@@ -607,7 +613,7 @@ struct PlayerScreen: View {
                 }
                 Spacer()
                 ZStack {
-                    VinylView(spinning: model.player.isPlaying, variant: .player, size: 292)
+                    VinylView(spinning: model.player.isPlaying, size: 292)
                     Button {
                         model.togglePlay()
                     } label: {

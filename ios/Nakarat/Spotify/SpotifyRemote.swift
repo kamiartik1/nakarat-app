@@ -32,11 +32,11 @@ final class SpotifyRemote: NSObject, ObservableObject {
 
     private let appRemote: SPTAppRemote
     private let sessionManager: SPTSessionManager
-    private var connectWaiters: [CheckedContinuation<Bool, Never>] = []
+    private var connectWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
     private var playWaiters: [CheckedContinuation<Void, Error>] = []
     private var pendingTrackURI: String?
     private var authorizeInFlight = false
-    private var lastPlayerError: Error?
+    private var finishingPendingPlay = false
 
     override init() {
         let configuration = SPTConfiguration(
@@ -77,7 +77,6 @@ final class SpotifyRemote: NSObject, ObservableObject {
     }
 
     func authorizeForConnect() {
-        AppPreferences.afterAuth = true
         sessionManager.initiateSession(with: [.appRemoteControl], options: .clientOnly, campaign: nil)
     }
 
@@ -96,11 +95,27 @@ final class SpotifyRemote: NSObject, ObservableObject {
 
     func appBecameActive() {
         connectIfPossible()
+        guard authorizeInFlight else { return }
+        Task { @MainActor in
+            // The callback URL can arrive just after the app becomes active.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard self.authorizeInFlight else { return }
+            if self.hasAccessToken || self.appRemote.isConnected {
+                await self.finishPendingPlayIfNeeded()
+                return
+            }
+            // User came back without approving. Do not fail while Spotify is
+            // still in front; this path only runs after Nakarat is active again.
+            self.authorizeInFlight = false
+            self.failPendingPlay(SpotifyRemoteError.authFailed)
+        }
     }
 
     func appWentBackground() {
         // Keep the token. Drop the socket so Spotify can idle cleanly, then
-        // reconnect as soon as Nakarat is in front again.
+        // reconnect as soon as Nakarat is in front again. Leave an in-flight
+        // authorizeAndPlayURI alone so approving Spotify is not treated as a failure.
+        if authorizeInFlight { return }
         if appRemote.isConnected {
             appRemote.disconnect()
         }
@@ -110,29 +125,35 @@ final class SpotifyRemote: NSObject, ObservableObject {
     func play(trackId: String) async throws {
         let uri = "spotify:track:\(trackId)"
         pendingTrackURI = uri
-        lastPlayerError = nil
 
-        switch SpotifyPlayPlanner.plan(isRemoteConnected: appRemote.isConnected, hasAccessToken: hasAccessToken) {
-        case .playOnRemote:
-            try await playOnRemote(uri)
-            pendingTrackURI = nil
-        case .reconnectThenPlay:
-            let connected = await connectAndWait(timeoutSeconds: 2.5)
-            if connected {
+        do {
+            switch SpotifyPlayPlanner.plan(isRemoteConnected: appRemote.isConnected, hasAccessToken: hasAccessToken) {
+            case .playOnRemote:
                 try await playOnRemote(uri)
                 pendingTrackURI = nil
-            } else {
+            case .reconnectThenPlay:
+                let connected = await connectAndWait(timeoutSeconds: 2.5)
+                if connected || appRemote.isConnected {
+                    try await playOnRemote(uri)
+                    pendingTrackURI = nil
+                } else {
+                    try await wakeSpotify(uri: uri)
+                }
+            case .wakeSpotifyAndPlay:
                 try await wakeSpotify(uri: uri)
             }
-        case .wakeSpotifyAndPlay:
-            try await wakeSpotify(uri: uri)
+            authorizeInFlight = false
+        } catch {
+            pendingTrackURI = nil
+            authorizeInFlight = false
+            throw error
         }
     }
 
     func pause() async {
-        guard appRemote.isConnected else { return }
+        guard appRemote.isConnected, let playerAPI = appRemote.playerAPI else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            appRemote.playerAPI?.pause { _, _ in
+            playerAPI.pause { _, _ in
                 continuation.resume()
             }
         }
@@ -150,8 +171,11 @@ final class SpotifyRemote: NSObject, ObservableObject {
                 throw SpotifyRemoteError.notConnected
             }
         }
+        guard let playerAPI = appRemote.playerAPI else {
+            throw SpotifyRemoteError.notConnected
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            appRemote.playerAPI?.resume { _, error in
+            playerAPI.resume { _, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else {
@@ -164,10 +188,16 @@ final class SpotifyRemote: NSObject, ObservableObject {
 
     func restart() async throws {
         if !appRemote.isConnected {
-            _ = await connectAndWait(timeoutSeconds: 2.5)
+            let connected = await connectAndWait(timeoutSeconds: 2.5)
+            if !connected {
+                throw SpotifyRemoteError.notConnected
+            }
+        }
+        guard let playerAPI = appRemote.playerAPI else {
+            throw SpotifyRemoteError.notConnected
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            appRemote.playerAPI?.seek(toPosition: 0) { _, error in
+            playerAPI.seek(toPosition: 0) { _, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else {
@@ -196,7 +226,9 @@ final class SpotifyRemote: NSObject, ObservableObject {
         appRemote.connectionParameters.accessToken = token
         AppPreferences.accessToken = token
         isAuthorized = true
-        authorizeInFlight = false
+        if !AppPreferences.onboarded {
+            AppPreferences.afterAuth = true
+        }
     }
 
     private func connectIfPossible() {
@@ -210,18 +242,23 @@ final class SpotifyRemote: NSObject, ObservableObject {
     private func connectAndWait(timeoutSeconds: Double) async -> Bool {
         if appRemote.isConnected { return true }
         connectIfPossible()
+        let waiterID = UUID()
         return await withCheckedContinuation { continuation in
-            connectWaiters.append(continuation)
+            connectWaiters[waiterID] = continuation
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                self.flushConnectWaiters(success: self.appRemote.isConnected)
+                guard let waiter = self.connectWaiters.removeValue(forKey: waiterID) else { return }
+                waiter.resume(returning: self.appRemote.isConnected)
             }
         }
     }
 
     private func playOnRemote(_ uri: String) async throws {
+        guard let playerAPI = appRemote.playerAPI else {
+            throw SpotifyRemoteError.notConnected
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            appRemote.playerAPI?.play(uri) { _, error in
+            playerAPI.play(uri) { _, error in
                 if let error {
                     continuation.resume(throwing: Self.mapPlayerError(error))
                 } else {
@@ -247,26 +284,25 @@ final class SpotifyRemote: NSObject, ObservableObject {
                     }
                 }
             }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
-                if self.authorizeInFlight {
-                    self.authorizeInFlight = false
-                    self.failPendingPlay(SpotifyRemoteError.notConnected)
-                }
-            }
         }
     }
 
     private func finishPendingPlayIfNeeded() async {
-        guard let uri = pendingTrackURI else { return }
+        guard !finishingPendingPlay, let uri = pendingTrackURI else { return }
+        finishingPendingPlay = true
+        defer { finishingPendingPlay = false }
         let connected = await connectAndWait(timeoutSeconds: 4)
         guard connected else {
+            // Stay pending while the user is still approving Spotify. A later
+            // connection callback or return to the app retries this play.
+            if authorizeInFlight { return }
             failPendingPlay(SpotifyRemoteError.notConnected)
             return
         }
         do {
             try await playOnRemote(uri)
             pendingTrackURI = nil
+            authorizeInFlight = false
             succeedPendingPlay()
         } catch {
             failPendingPlay(error)
@@ -280,6 +316,8 @@ final class SpotifyRemote: NSObject, ObservableObject {
     }
 
     private func failPendingPlay(_ error: Error) {
+        pendingTrackURI = nil
+        authorizeInFlight = false
         let waiters = playWaiters
         playWaiters.removeAll()
         waiters.forEach { $0.resume(throwing: error) }
@@ -288,7 +326,7 @@ final class SpotifyRemote: NSObject, ObservableObject {
     private func flushConnectWaiters(success: Bool) {
         let waiters = connectWaiters
         connectWaiters.removeAll()
-        waiters.forEach { $0.resume(returning: success) }
+        waiters.values.forEach { $0.resume(returning: success) }
     }
 
     private func apply(_ state: SPTAppRemotePlayerState) {
@@ -314,6 +352,10 @@ extension SpotifyRemote: SPTAppRemoteDelegate {
             self.isConnected = true
             self.appRemote.playerAPI?.delegate = self
             self.appRemote.playerAPI?.subscribe(toPlayerState: { _, _ in })
+            if self.appRemote.playerAPI == nil {
+                self.flushConnectWaiters(success: false)
+                return
+            }
             self.flushConnectWaiters(success: true)
             self.refreshSnapshot()
             await self.finishPendingPlayIfNeeded()

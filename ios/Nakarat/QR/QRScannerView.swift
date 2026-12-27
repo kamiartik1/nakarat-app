@@ -5,32 +5,42 @@ import UIKit
 struct QRScannerView: UIViewControllerRepresentable {
     var torchOn: Bool
     var onCode: (String) -> Void
+    var onAuthorization: (Bool) -> Void
 
     func makeUIViewController(context: Context) -> QRScannerController {
         let controller = QRScannerController()
         controller.onCode = onCode
+        controller.onAuthorization = onAuthorization
         return controller
     }
 
     func updateUIViewController(_ controller: QRScannerController, context: Context) {
         controller.onCode = onCode
+        controller.onAuthorization = onAuthorization
         controller.setTorch(torchOn)
     }
 }
 
 final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
+    var onAuthorization: ((Bool) -> Void)?
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "nakarat.camera.session")
     private var preview: AVCaptureVideoPreviewLayer?
     private var device: AVCaptureDevice?
     private var configured = false
+    private var requestingAccess = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 14 / 255, green: 12 / 255, blue: 21 / 255, alpha: 1)
-        requestAndStart()
+        refreshAuthorization()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshAuthorization()
     }
 
     override func viewDidLayoutSubviews() {
@@ -58,27 +68,35 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
         }
     }
 
-    private func requestAndStart() {
+    func refreshAuthorization() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
+            onAuthorization?(true)
             configureAndStart()
         case .notDetermined:
+            guard !requestingAccess else { return }
+            requestingAccess = true
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
+                    self?.requestingAccess = false
+                    self?.onAuthorization?(granted)
                     if granted {
                         self?.configureAndStart()
                     }
                 }
             }
         default:
-            break
+            onAuthorization?(false)
         }
     }
 
     private func configureAndStart() {
         sessionQueue.async { [weak self] in
-            guard let self, !self.configured else {
-                self?.session.startRunning()
+            guard let self else { return }
+            if self.configured {
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
                 return
             }
             self.session.beginConfiguration()

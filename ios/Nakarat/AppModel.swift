@@ -72,8 +72,9 @@ final class AppModel: ObservableObject {
         gameMode = AppPreferences.gameMode
         demoMode = AppPreferences.demoMode
         onboarded = AppPreferences.onboarded
-        if AppPreferences.afterAuth {
-            AppPreferences.afterAuth = false
+        let resumeAfterAuth = AppPreferences.afterAuth
+        AppPreferences.afterAuth = false
+        if resumeAfterAuth && !AppPreferences.onboarded {
             screen = .mode
         } else {
             screen = AppPreferences.onboarded ? .home : .welcome
@@ -152,9 +153,24 @@ final class AppModel: ObservableObject {
 
     func openScanner() {
         error = nil
-        cameraDenied = AVCaptureDevice.authorizationStatus(for: .video) == .denied
+        refreshCameraPermission()
         screen = .scanner
         debouncer.reset()
+    }
+
+    func refreshCameraPermission() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized, .notDetermined:
+            cameraDenied = false
+        case .denied, .restricted:
+            cameraDenied = true
+        @unknown default:
+            cameraDenied = true
+        }
+    }
+
+    func cameraAuthorizationChanged(_ granted: Bool) {
+        cameraDenied = !granted
     }
 
     func handleScan(_ raw: String) {
@@ -275,7 +291,6 @@ final class AppModel: ObservableObject {
         } catch {
             player.isPlaying = false
             self.error = map(error)
-            debouncer.release()
         }
     }
 
