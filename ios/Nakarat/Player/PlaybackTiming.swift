@@ -7,6 +7,8 @@ struct PlaybackTiming: Equatable {
     /// How long to keep reconnecting after authorizeAndPlayURI before giving up.
     var wakeReturnSeconds: Double = 20.0
     var confirmSeconds: Double = 2.2
+    /// How long to keep reading player state after playback starts, until duration arrives.
+    var statePollSeconds: Double = 6.0
     var pollNanoseconds: UInt64 = 200_000_000
 
     static let production = PlaybackTiming()
@@ -16,6 +18,7 @@ struct PlaybackTiming: Equatable {
         connectRetrySeconds: 0.4,
         wakeReturnSeconds: 2.0,
         confirmSeconds: 0.5,
+        statePollSeconds: 0.6,
         pollNanoseconds: 20_000_000
     )
 }

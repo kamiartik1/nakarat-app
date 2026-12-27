@@ -53,6 +53,10 @@ enum ColdStartPlaybackMachine {
             return .reconnecting
         case (.waitingForSpotifyReturn, .connectSucceeded):
             return .confirmingPlayback
+        case (.waitingForSpotifyReturn, .requestedTrackPlaying):
+            return .playing
+        case (.reconnecting, .requestedTrackPlaying):
+            return .playing
 
         case (.reconnecting, .connectSucceeded):
             return .confirmingPlayback

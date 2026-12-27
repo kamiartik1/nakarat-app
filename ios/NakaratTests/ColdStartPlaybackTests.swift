@@ -190,6 +190,177 @@ final class FakeSpotifyPlaybackTests: XCTestCase {
         XCTAssertTrue(fake.authorizeURIs.isEmpty)
     }
 
+    func testLateFailureCallbackAfterConfirmationDoesNotShowError() async {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        fake.playCallbackFails = true
+        fake.playCallbackDelayNanoseconds = 900_000_000
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try? await waitUntilConnected(fake)
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let playingDeadline = Date().addingTimeInterval(2)
+        while !(model.player.isPlaying && remote.isPlayingRequestedTrack) && model.error == nil && Date() < playingDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(remote.isPlayingRequestedTrack)
+        XCTAssertNil(model.error)
+
+        let callbackDeadline = Date().addingTimeInterval(2)
+        while !fake.playCallbackFinished && Date() < callbackDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertTrue(fake.playCallbackFinished)
+        XCTAssertTrue(fake.playCallbackFails)
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertEqual(model.screen, .player)
+    }
+
+    func testErrorBannerClearedWhenPlayerStateConfirmsPlaying() async {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try? await waitUntilConnected(fake)
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let playingDeadline = Date().addingTimeInterval(2)
+        while !remote.isPlayingRequestedTrack && Date() < playingDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        model.error = .playback
+        XCTAssertEqual(model.error, .playback)
+        fake.republishPlayerState()
+
+        let clearDeadline = Date().addingTimeInterval(1)
+        while model.error != nil && Date() < clearDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertTrue(remote.isPlayingRequestedTrack)
+    }
+
+    func testLatePlayerStateFillsDurationWithoutInterruptingPlayback() async {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        fake.suppressPlayerState = true
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try? await waitUntilConnected(fake)
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let playingDeadline = Date().addingTimeInterval(3)
+        while !(model.screen == .player && model.player.isPlaying) && Date() < playingDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertEqual(model.screen, .player)
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertEqual(model.player.durationMs, 0)
+        XCTAssertNil(model.error)
+
+        fake.suppressPlayerState = false
+        fake.republishPlayerState()
+        model.resyncHiddenPlayer()
+
+        let durationDeadline = Date().addingTimeInterval(2)
+        while model.player.durationMs == 0 && Date() < durationDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertEqual(model.player.durationMs, 208_000)
+        XCTAssertEqual(HiddenPlayerLogic.formatTime(model.player.durationMs), "3:28")
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(fake.currentURI, "spotify:track:\(trackA)")
+    }
+
+    func testReconnectResubscribesAndRestoresDuration() async {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try? await waitUntilConnected(fake)
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let readyDeadline = Date().addingTimeInterval(2)
+        while (model.player.durationMs == 0 || remote.phase != .playing) && Date() < readyDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(model.player.durationMs, 208_000)
+        XCTAssertEqual(remote.phase, .playing)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        let subscribesBefore = fake.subscribeCount
+
+        remote.appWentBackground()
+        XCTAssertFalse(fake.isConnected)
+        remote.appBecameActive()
+        try? await waitUntilConnected(fake)
+        model.resyncHiddenPlayer()
+
+        let restoreDeadline = Date().addingTimeInterval(2)
+        while (model.player.durationMs == 0 || fake.subscribeCount <= subscribesBefore) && Date() < restoreDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(fake.isConnected)
+        XCTAssertGreaterThan(fake.subscribeCount, subscribesBefore)
+        XCTAssertEqual(model.player.durationMs, 208_000)
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertNil(model.error)
+    }
+
+    func testHiddenPlayerProgressAdvancesBetweenPlayerStateUpdates() async {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try? await waitUntilConnected(fake)
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let readyDeadline = Date().addingTimeInterval(2)
+        while !(model.player.isPlaying && model.player.durationMs > 0) && Date() < readyDeadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertGreaterThan(model.player.durationMs, 0)
+        let startedAt = model.player.progressMs
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+
+        XCTAssertGreaterThan(model.player.progressMs, startedAt)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(HiddenPlayerLogic.formatTime(model.player.durationMs), "3:28")
+    }
+
     func testSecondScanWhileConnectedPlaysImmediately() async throws {
         let fake = FakeSpotifyTransport()
         fake.accessToken = "saved-token"

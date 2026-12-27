@@ -51,6 +51,20 @@ enum HiddenPlayerLogic {
         min(durationMs > 0 ? durationMs : demoDurationMs, progressMs + stepMs)
     }
 
+    /// Spotify reports position only on state changes. Advance locally from the last anchor.
+    static func interpolatedProgress(
+        anchorMs: Int,
+        elapsedMs: Int,
+        isPlaying: Bool,
+        durationMs: Int
+    ) -> Int {
+        let base = max(0, anchorMs)
+        guard isPlaying else { return base }
+        let advanced = base + max(0, elapsedMs)
+        guard durationMs > 0 else { return advanced }
+        return min(durationMs, advanced)
+    }
+
     static func statusLabel(isPlaying: Bool, playing: String, paused: String) -> String {
         isPlaying ? playing : paused
     }

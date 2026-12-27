@@ -62,6 +62,10 @@ final class AppModel: ObservableObject {
     private var demoTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private var previewStartedAt: Date?
+    private var progressAnchorMs = 0
+    private var progressAnchorDate = Date()
+    private var progressTask: Task<Void, Never>?
+    private var playRequestID = 0
 
     var copy: Copy { Copy.of(language) }
     var connected: Bool { spotify.isAuthorized || spotify.hasAccessToken }
@@ -87,10 +91,7 @@ final class AppModel: ObservableObject {
 
         self.spotify.$snapshot.sink { [weak self] snapshot in
             guard let self, !self.demoMode, self.screen == .player else { return }
-            self.player = snapshot
-            if snapshot.isPlaying, self.spotify.isPlayingRequestedTrack, self.error == .playback {
-                self.error = nil
-            }
+            self.adoptPlaybackSnapshot(snapshot)
         }.store(in: &cancellables)
 
         self.spotify.$isAuthorized.sink { [weak self] authorized in
@@ -148,8 +149,10 @@ final class AppModel: ObservableObject {
         switch phase {
         case .active:
             spotify.appBecameActive()
+            resyncHiddenPlayer()
         case .background:
             spotify.appWentBackground()
+            progressTask?.cancel()
         default:
             break
         }
@@ -201,13 +204,21 @@ final class AppModel: ObservableObject {
                 if player.isPlaying {
                     await spotify.pause()
                     player.isPlaying = false
+                    progressTask?.cancel()
                     previewTask?.cancel()
                 } else {
                     try await spotify.resume()
                     player.isPlaying = true
+                    progressAnchorMs = player.progressMs
+                    progressAnchorDate = Date()
+                    startProgressTicker()
                     armPreviewStop()
                 }
             } catch {
+                if spotify.isPlayingRequestedTrack {
+                    self.error = nil
+                    return
+                }
                 self.error = map(error)
             }
         }
@@ -216,6 +227,8 @@ final class AppModel: ObservableObject {
     func restart() {
         error = nil
         player.progressMs = 0
+        progressAnchorMs = 0
+        progressAnchorDate = Date()
         if demoMode {
             player.isPlaying = true
             startDemoLoop()
@@ -226,16 +239,34 @@ final class AppModel: ObservableObject {
             do {
                 try await spotify.restart()
                 player.isPlaying = true
+                startProgressTicker()
                 armPreviewStop()
             } catch {
+                if spotify.isPlayingRequestedTrack {
+                    self.error = nil
+                    return
+                }
                 self.error = map(error)
             }
         }
     }
 
+    func resyncHiddenPlayer() {
+        guard screen == .player, !demoMode else { return }
+        progressAnchorMs = player.progressMs
+        progressAnchorDate = Date()
+        spotify.refreshSnapshot()
+        if player.isPlaying {
+            startProgressTicker()
+        }
+        clearPlaybackErrorIfConfirmed()
+    }
+
     func leavePlayer(to next: Screen) {
         previewTask?.cancel()
         demoTask?.cancel()
+        progressTask?.cancel()
+        stateWatch?.cancel()
         previewStartedAt = nil
         if !demoMode {
             Task { await spotify.pause() }
@@ -275,6 +306,8 @@ final class AppModel: ObservableObject {
             return
         }
 
+        playRequestID += 1
+        let requestID = playRequestID
         player = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: demoMode ? HiddenPlayerLogic.demoDurationMs : 0)
         screen = .player
 
@@ -290,22 +323,104 @@ final class AppModel: ObservableObject {
 
         do {
             try await spotify.play(trackId: trackId)
-            player.isPlaying = true
+            guard requestID == playRequestID else { return }
+            if spotify.snapshot.durationMs > 0 {
+                adoptPlaybackSnapshot(spotify.snapshot)
+            } else {
+                player.isPlaying = true
+                startProgressTicker()
+            }
+            error = nil
             armPreviewStop()
+            if player.durationMs == 0 {
+                startStateWatch()
+            }
         } catch {
+            guard requestID == playRequestID else { return }
             // The play callback can fail after Spotify has already started the card.
-            if await spotify.confirmRequestedTrackPlaying(trackId) {
-                player = spotify.snapshot.isPlaying ? spotify.snapshot : HiddenPlaybackSnapshot(
-                    isPlaying: true,
-                    progressMs: player.progressMs,
-                    durationMs: player.durationMs
+            let alreadyConfirmed = playbackAlreadyConfirmed()
+            let confirmedLater = await spotify.confirmRequestedTrackPlaying(trackId)
+            if alreadyConfirmed || confirmedLater {
+                guard requestID == playRequestID else { return }
+                adoptPlaybackSnapshot(
+                    spotify.snapshot.durationMs > 0
+                        ? spotify.snapshot
+                        : HiddenPlaybackSnapshot(isPlaying: true, progressMs: player.progressMs, durationMs: player.durationMs)
                 )
                 self.error = nil
                 armPreviewStop()
                 return
             }
+            // A newer scan, or a play that player state already confirmed, must not show this failure.
+            guard requestID == playRequestID, !playbackAlreadyConfirmed() else {
+                if requestID == playRequestID { self.error = nil }
+                return
+            }
             player.isPlaying = false
+            progressTask?.cancel()
             self.error = map(error)
+        }
+    }
+
+    private func playbackAlreadyConfirmed() -> Bool {
+        spotify.isPlayingRequestedTrack || (spotify.phase == .playing && spotify.snapshot.isPlaying)
+    }
+
+    private func adoptPlaybackSnapshot(_ incoming: HiddenPlaybackSnapshot) {
+        var snapshot = incoming
+        if snapshot.durationMs == 0, player.durationMs > 0 {
+            snapshot.durationMs = player.durationMs
+            if snapshot.progressMs == 0 {
+                snapshot.progressMs = player.progressMs
+            }
+        }
+        progressAnchorMs = snapshot.progressMs
+        progressAnchorDate = Date()
+        player = snapshot
+        if snapshot.isPlaying {
+            startProgressTicker()
+        } else {
+            progressTask?.cancel()
+        }
+        if snapshot.durationMs == 0 {
+            startStateWatch()
+        }
+        clearPlaybackErrorIfConfirmed()
+    }
+
+    private var stateWatch: Task<Void, Never>?
+
+    private func startStateWatch() {
+        stateWatch?.cancel()
+        stateWatch = Task { [weak self] in
+            while let self, !Task.isCancelled, self.screen == .player, !self.demoMode, self.player.durationMs == 0 {
+                self.spotify.refreshSnapshot()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+    }
+
+    private func clearPlaybackErrorIfConfirmed() {
+        guard player.isPlaying, playbackAlreadyConfirmed() else { return }
+        if error == .playback || error == .noDevice {
+            error = nil
+        }
+    }
+
+    private func startProgressTicker() {
+        progressTask?.cancel()
+        progressTask = Task { [weak self] in
+            while let self, !Task.isCancelled, self.player.isPlaying, self.screen == .player {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, self.player.isPlaying else { return }
+                let elapsed = Int(Date().timeIntervalSince(self.progressAnchorDate) * 1000)
+                self.player.progressMs = HiddenPlayerLogic.interpolatedProgress(
+                    anchorMs: self.progressAnchorMs,
+                    elapsedMs: elapsed,
+                    isPlaying: true,
+                    durationMs: self.player.durationMs
+                )
+            }
         }
     }
 

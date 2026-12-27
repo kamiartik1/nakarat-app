@@ -18,7 +18,13 @@ final class FakeSpotifyTransport: SpotifyTransport {
     var connectFailuresRemaining = 0
     /// Play callback reports an error even though the track starts.
     var playCallbackFails = false
+    /// Hold the play callback so a failure can arrive after player state already confirmed playback.
+    var playCallbackDelayNanoseconds: UInt64 = 0
     var wakeStartsRequestedTrack = true
+    /// Hold player state back so playback can succeed before duration arrives.
+    var suppressPlayerState = false
+    private(set) var playCallbackFinished = false
+    private(set) var subscribeCount = 0
 
     private(set) var authorizeURIs: [String] = []
     private(set) var playURIs: [String] = []
@@ -66,15 +72,24 @@ final class FakeSpotifyTransport: SpotifyTransport {
 
     func play(uri: String) async -> Error? {
         playURIs.append(uri)
+        playCallbackFinished = false
         currentURI = uri
         isPaused = false
         publishState()
+        if playCallbackDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: playCallbackDelayNanoseconds)
+        }
+        playCallbackFinished = true
         if playCallbackFails {
             return NSError(domain: "fake.spotify", code: -2001, userInfo: [
                 NSLocalizedDescriptionKey: "End of stream.",
             ])
         }
         return nil
+    }
+
+    func republishPlayerState() {
+        publishState()
     }
 
     func pause() async {
@@ -94,6 +109,7 @@ final class FakeSpotifyTransport: SpotifyTransport {
     }
 
     func subscribeToPlayerState() {
+        subscribeCount += 1
         publishState()
     }
 
@@ -109,7 +125,7 @@ final class FakeSpotifyTransport: SpotifyTransport {
     }
 
     func observation() -> PlaybackObservation? {
-        guard let currentURI else { return nil }
+        guard !suppressPlayerState, let currentURI else { return nil }
         return PlaybackObservation(
             trackURI: currentURI,
             isPaused: isPaused,

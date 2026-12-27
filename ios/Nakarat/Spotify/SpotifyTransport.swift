@@ -130,8 +130,30 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     }
 
     func subscribeToPlayerState() {
-        appRemote.playerAPI?.delegate = self
-        appRemote.playerAPI?.subscribe(toPlayerState: { _, _ in })
+        guard let playerAPI = appRemote.playerAPI else {
+            scheduleSubscribeRetry()
+            return
+        }
+        subscribeAttempts = 0
+        playerAPI.delegate = self
+        playerAPI.subscribe(toPlayerState: { [weak self] _, _ in
+            guard let self else { return }
+            Task {
+                if let observation = await self.fetchPlayerState() {
+                    self.onPlayerState?(observation)
+                }
+            }
+        })
+    }
+
+    private var subscribeAttempts = 0
+
+    private func scheduleSubscribeRetry() {
+        guard subscribeAttempts < 8 else { return }
+        subscribeAttempts += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.subscribeToPlayerState()
+        }
     }
 
     func accessToken(from url: URL) -> String? {
@@ -148,7 +170,11 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
 
     private static func observation(from result: Any?) -> PlaybackObservation? {
         guard let state = result as? SPTAppRemotePlayerState else { return nil }
-        return PlaybackObservation(
+        return observation(from: state)
+    }
+
+    private static func observation(from state: SPTAppRemotePlayerState) -> PlaybackObservation {
+        PlaybackObservation(
             trackURI: state.track.uri,
             isPaused: state.isPaused,
             positionMs: Int(state.playbackPosition),
@@ -174,14 +200,7 @@ extension SpotifyAppRemoteTransport: SPTAppRemoteDelegate {
 
 extension SpotifyAppRemoteTransport: SPTAppRemotePlayerStateDelegate {
     func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
-        onPlayerState?(
-            PlaybackObservation(
-                trackURI: playerState.track.uri,
-                isPaused: playerState.isPaused,
-                positionMs: Int(playerState.playbackPosition),
-                durationMs: Int(playerState.track.duration)
-            )
-        )
+        onPlayerState?(Self.observation(from: playerState))
     }
 }
 

@@ -43,6 +43,21 @@ final class HiddenPlayerLogicTests: XCTestCase {
         XCTAssertFalse(HiddenPlayerLogic.shouldStopPreview(elapsedMs: 45_000, mode: .full))
     }
 
+    func testInterpolatedProgressAdvancesOnlyWhilePlayingAndCapsAtDuration() {
+        XCTAssertEqual(
+            HiddenPlayerLogic.interpolatedProgress(anchorMs: 0, elapsedMs: 1500, isPlaying: true, durationMs: 216_000),
+            1500
+        )
+        XCTAssertEqual(
+            HiddenPlayerLogic.interpolatedProgress(anchorMs: 1500, elapsedMs: 800, isPlaying: false, durationMs: 216_000),
+            1500
+        )
+        XCTAssertEqual(
+            HiddenPlayerLogic.interpolatedProgress(anchorMs: 215_500, elapsedMs: 2_000, isPlaying: true, durationMs: 216_000),
+            216_000
+        )
+    }
+
     func testDemoTickCapsAtDuration() {
         XCTAssertEqual(HiddenPlayerLogic.tickDemo(progressMs: 207_800, durationMs: 208_000), 208_000)
         XCTAssertEqual(HiddenPlayerLogic.statusLabel(isPlaying: true, playing: "PLAY", paused: "PAUSE"), "PLAY")

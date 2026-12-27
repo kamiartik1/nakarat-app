@@ -701,7 +701,7 @@ struct PlayerScreen: View {
         }
         .onAppear {
             if !model.demoMode {
-                model.spotify.refreshSnapshot()
+                model.resyncHiddenPlayer()
             }
         }
     }

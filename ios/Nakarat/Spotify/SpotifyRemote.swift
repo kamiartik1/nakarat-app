@@ -41,6 +41,9 @@ final class SpotifyRemote: ObservableObject {
     private var authorizeInFlight = false
     private var playInFlight = false
     private var connectRetries = 0
+    /// Bumped for every scan. Late wake, connect, and play callbacks from an older scan are ignored.
+    private var playEpoch = 0
+    private var confirmedEpoch = 0
 
     init(
         transport: SpotifyTransport? = nil,
@@ -150,7 +153,12 @@ final class SpotifyRemote: ObservableObject {
     }
 
     func appBecameActive() {
-        connectIfPossible()
+        if transport.isConnected {
+            transport.subscribeToPlayerState()
+            refreshSnapshot()
+        } else {
+            connectIfPossible()
+        }
         guard authorizeInFlight || phase == .waitingForSpotifyReturn || phase == .reconnecting else { return }
         advance(.spotifyReturned)
         Task { await self.finishWakeIfNeeded() }
@@ -167,36 +175,44 @@ final class SpotifyRemote: ObservableObject {
 
     func play(trackId: String) async throws {
         let uri = "spotify:track:\(trackId)"
+        playEpoch += 1
+        confirmedEpoch = 0
+        let epoch = playEpoch
         pendingTrackURI = uri
         requestedTrackURI = uri
         phase = .idle
         playInFlight = true
         defer {
-            playInFlight = false
-            pendingTrackURI = nil
+            if epoch == playEpoch {
+                playInFlight = false
+                pendingTrackURI = nil
+            }
         }
 
         advance(.scan(connected: transport.isConnected, hasToken: hasAccessToken))
 
         do {
             if transport.isConnected {
-                try await playAndConfirm(uri)
+                try await playAndConfirm(uri, epoch: epoch)
             } else if hasAccessToken, await connectAndWait(timeoutSeconds: timing.connectProbeSeconds) {
                 advance(.connectSucceeded)
-                try await playAndConfirm(uri)
+                try await playAndConfirm(uri, epoch: epoch)
             } else {
                 if hasAccessToken {
                     advance(.connectFailed)
                 }
-                try await wakeAndConfirm(uri)
+                try await wakeAndConfirm(uri, epoch: epoch)
             }
-            advance(.requestedTrackPlaying)
-            snapshot.isPlaying = true
-            refreshSnapshot()
+            guard epoch == playEpoch else { return }
+            markConfirmed(epoch)
+            await fillDurationIfNeeded(epoch: epoch)
         } catch {
-            if await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds) {
-                advance(.requestedTrackPlaying)
-                snapshot.isPlaying = true
+            guard epoch == playEpoch else { return }
+            let alreadyPlaying = isPlayingRequestedTrack
+            let confirmedLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+            if alreadyPlaying || confirmedLater {
+                markConfirmed(epoch)
+                await fillDurationIfNeeded(epoch: epoch)
                 return
             }
             if phase != .failed {
@@ -204,6 +220,18 @@ final class SpotifyRemote: ObservableObject {
             }
             throw error
         }
+    }
+
+    private func markConfirmed(_ epoch: Int) {
+        guard epoch == playEpoch else { return }
+        confirmedEpoch = epoch
+        advance(.requestedTrackPlaying)
+        snapshot.isPlaying = true
+    }
+
+    /// A newer scan replaces this play. Confirmation itself must not skip connect and subscribe.
+    private func isStale(_ epoch: Int) -> Bool {
+        epoch != playEpoch
     }
 
     func pause() async {
@@ -217,7 +245,16 @@ final class SpotifyRemote: ObservableObject {
             let connected = await connectAndWait(timeoutSeconds: timing.connectRetrySeconds)
             if !connected {
                 if let uri = requestedTrackURI {
-                    try await wakeAndConfirm(uri)
+                    playEpoch += 1
+                    confirmedEpoch = 0
+                    let epoch = playEpoch
+                    playInFlight = true
+                    defer {
+                        if epoch == playEpoch {
+                            playInFlight = false
+                        }
+                    }
+                    try await wakeAndConfirm(uri, epoch: epoch)
                     return
                 }
                 throw SpotifyRemoteError.notConnected
@@ -243,8 +280,11 @@ final class SpotifyRemote: ObservableObject {
     }
 
     func refreshSnapshot() {
-        guard transport.isConnected else { return }
+        if transport.isConnected {
+            transport.subscribeToPlayerState()
+        }
         Task { @MainActor in
+            guard self.transport.isConnected else { return }
             if let observation = await self.transport.fetchPlayerState() {
                 self.apply(observation)
             }
@@ -272,7 +312,7 @@ final class SpotifyRemote: ObservableObject {
         transport.connect()
     }
 
-    private func playAndConfirm(_ uri: String) async throws {
+    private func playAndConfirm(_ uri: String, epoch: Int) async throws {
         phase = .issuingPlay
         transport.subscribeToPlayerState()
         if await waitForRequestedTrack(uri, timeoutSeconds: min(0.6, timing.confirmSeconds)) {
@@ -281,12 +321,10 @@ final class SpotifyRemote: ObservableObject {
 
         var lastCallbackFailed = false
         for attempt in 1...PlaybackReconciler.maxAttempts {
+            if isStale(epoch) || isPlayingRequestedTrack { return }
             phase = .issuingPlay
-            let error = await transport.play(uri: uri)
-            lastCallbackFailed = error != nil
-            if lastCallbackFailed {
-                advance(.playCallbackFailed)
-            }
+            lastCallbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
+            if isPlayingRequestedTrack { return }
             phase = .confirmingPlayback
             let confirmed = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
             let decision = PlaybackReconciler.decide(
@@ -294,7 +332,7 @@ final class SpotifyRemote: ObservableObject {
                 callbackFailed: lastCallbackFailed,
                 attempt: attempt
             )
-            if confirmed || decision == .succeeded {
+            if confirmed || decision == .succeeded || isPlayingRequestedTrack {
                 return
             }
             if decision == .failed { break }
@@ -308,21 +346,54 @@ final class SpotifyRemote: ObservableObject {
                 transport.subscribeToPlayerState()
                 continue
             }
-            try await wakeAndConfirm(uri)
+            try await wakeAndConfirm(uri, epoch: epoch)
             return
         }
 
-        if await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds) {
+        let playingNow = isPlayingRequestedTrack
+        let playingLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+        if playingNow || playingLater {
             return
         }
+        if isStale(epoch) { return }
         throw lastCallbackFailed ? SpotifyRemoteError.playFailed : SpotifyRemoteError.notConnected
     }
 
+    /// Start the track, but finish as soon as player state shows it playing.
+    /// A play callback that arrives later is ignored once that confirmation exists.
+    private func playUntilConfirmedOrCallback(_ uri: String, epoch: Int) async -> Bool {
+        let callback = Task { await self.transport.play(uri: uri) }
+        let deadline = Date().addingTimeInterval(timing.confirmSeconds)
+        while Date() < deadline {
+            if isPlayingRequestedTrack || isStale(epoch) {
+                return false
+            }
+            if let observation = await transport.fetchPlayerState() {
+                apply(observation)
+                if isPlayingRequestedTrack { return false }
+            }
+            if callback.isCancelled { break }
+            try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+            if callback.isCancelled { break }
+        }
+        let error = await callback.value
+        if isPlayingRequestedTrack || isStale(epoch) { return false }
+        if error != nil {
+            advance(.playCallbackFailed)
+            return true
+        }
+        return false
+    }
+
     /// Cold path. App Remote cannot wake a killed Spotify, so this always passes the scanned URI.
-    private func wakeAndConfirm(_ uri: String) async throws {
+    private func wakeAndConfirm(_ uri: String, epoch: Int) async throws {
         phase = .wakingSpotify
         authorizeInFlight = true
-        defer { authorizeInFlight = false }
+        defer {
+            if epoch == playEpoch {
+                authorizeInFlight = false
+            }
+        }
 
         let installed = await transport.authorizeAndPlayURI(uri)
         guard installed else {
@@ -333,6 +404,7 @@ final class SpotifyRemote: ObservableObject {
 
         let deadline = Date().addingTimeInterval(timing.wakeReturnSeconds)
         while Date() < deadline {
+            if isStale(epoch) { return }
             if phase == .failed {
                 throw SpotifyRemoteError.authFailed
             }
@@ -340,28 +412,55 @@ final class SpotifyRemote: ObservableObject {
             if await connectAndWait(timeoutSeconds: timing.connectRetrySeconds) {
                 advance(.connectSucceeded)
                 transport.subscribeToPlayerState()
+                refreshSnapshot()
                 phase = .confirmingPlayback
-                if await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds) {
+                let playingNow = isPlayingRequestedTrack
+                let playingLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+                if playingNow || playingLater {
                     return
                 }
                 // Wake should already have started this URI. If it has not, ask again.
                 advance(.requestedTrackNotReady)
-                let error = await transport.play(uri: uri)
-                if await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds) {
+                let callbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
+                let playingAfterRetry = isPlayingRequestedTrack
+                let playingAfterWait = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+                if playingAfterRetry || playingAfterWait {
                     return
                 }
-                if error == nil, lastObservation == nil {
+                if !callbackFailed, lastObservation == nil {
                     return
                 }
             }
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
         }
 
-        if await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds) {
+        let playingNow = isPlayingRequestedTrack
+        let playingLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+        if playingNow || playingLater {
             return
         }
+        if isStale(epoch) { return }
         advance(.retriesExhausted)
         throw SpotifyRemoteError.notConnected
+    }
+
+    /// Player state often arrives after playback has already started. Keep asking until duration is known.
+    private func fillDurationIfNeeded(epoch: Int) async {
+        guard epoch == playEpoch, snapshot.durationMs == 0 else { return }
+        if transport.isConnected {
+            transport.subscribeToPlayerState()
+        }
+        let deadline = Date().addingTimeInterval(timing.statePollSeconds)
+        while Date() < deadline, snapshot.durationMs == 0, epoch == playEpoch {
+            if transport.isConnected {
+                transport.subscribeToPlayerState()
+            }
+            if let observation = await transport.fetchPlayerState() {
+                apply(observation)
+                if snapshot.durationMs > 0 { return }
+            }
+            try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+        }
     }
 
     private func finishWakeIfNeeded() async {
@@ -436,6 +535,9 @@ final class SpotifyRemote: ObservableObject {
             positionMs: observation.positionMs,
             durationMs: observation.durationMs
         )
+        if isPlayingRequestedTrack, playInFlight {
+            markConfirmed(playEpoch)
+        }
     }
 
     private func advance(_ event: PlaybackEvent) {
