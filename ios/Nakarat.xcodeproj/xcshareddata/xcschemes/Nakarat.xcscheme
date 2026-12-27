@@ -36,6 +36,20 @@
                ReferencedContainer = "container:Nakarat.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "4E4F096A9B491FDD3098CEB7"
+               BuildableName = "NakaratUITests.xctest"
+               BlueprintName = "NakaratUITests"
+               ReferencedContainer = "container:Nakarat.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -62,6 +76,17 @@
                BlueprintIdentifier = "228440013EB10504EE1C8FBA"
                BuildableName = "NakaratTests.xctest"
                BlueprintName = "NakaratTests"
+               ReferencedContainer = "container:Nakarat.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "4E4F096A9B491FDD3098CEB7"
+               BuildableName = "NakaratUITests.xctest"
+               BlueprintName = "NakaratUITests"
                ReferencedContainer = "container:Nakarat.xcodeproj">
             </BuildableReference>
          </TestableReference>

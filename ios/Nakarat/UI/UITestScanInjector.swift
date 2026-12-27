@@ -1,0 +1,33 @@
+import SwiftUI
+
+/// Scan injection for XCUITest. Compiled into the app, but shown only for `-ui-testing`.
+struct UITestScanInjector: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button("Scan A") {
+                inject("4cOdK2wGLETKBW3PvgPWqT")
+            }
+            .accessibilityIdentifier("uitest-scan-a")
+            Button("Scan B") {
+                inject("11dFghVXANMlKmJXsNCbNl")
+            }
+            .accessibilityIdentifier("uitest-scan-b")
+        }
+        .font(.system(size: 11))
+        .padding(6)
+        .background(Color.black.opacity(0.35))
+    }
+
+    private func inject(_ trackId: String) {
+        if model.screen == .player {
+            model.leavePlayer(to: .scanner)
+        }
+        if model.screen != .scanner {
+            model.openScanner()
+        }
+        model.debouncer.reset()
+        model.handleScan("https://open.spotify.com/track/\(trackId)")
+    }
+}

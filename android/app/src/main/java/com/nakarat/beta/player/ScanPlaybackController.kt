@@ -54,7 +54,6 @@ class ScanPlaybackController(
         player = remote.snapshot.value
         if (remote.isPlayingRequestedTrack || remote.hasConfirmedPlayback) {
             error = null
-            player = player.copy(isPlaying = true)
         }
     }
 
@@ -106,7 +105,6 @@ class ScanPlaybackController(
                 remote.play(trackId)
                 if (generation != playGeneration) return
                 syncFromRemote()
-                player = player.copy(isPlaying = true)
                 error = null
             } catch (failure: Exception) {
                 if (generation != playGeneration) return

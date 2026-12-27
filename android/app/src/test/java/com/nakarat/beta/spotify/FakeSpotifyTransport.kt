@@ -29,6 +29,18 @@ class FakeSpotifyTransport : SpotifyTransport {
         private set
     var durationMs = 216_000
     var lateFailureAfterConfirm = false
+    var playStartDelayMs = 0L
+    var statePublishDelayMs = 0L
+    var duplicatePlayerState = false
+    var suppressPlayerState = false
+    var forcedObservation: PlaybackObservation? = null
+    var subscribeCount = 0
+        private set
+    var pauseCount = 0
+        private set
+    var resumeCount = 0
+        private set
+    private var subscribed = false
 
     private var positionAnchorMs = 0
     private var positionAnchorAt = 0L
@@ -49,12 +61,15 @@ class FakeSpotifyTransport : SpotifyTransport {
             return
         }
         isConnected = true
+        subscribed = false
         onConnected?.invoke()
         publishState()
     }
 
     override fun disconnect() {
+        positionAnchorMs = currentPosition()
         isConnected = false
+        subscribed = false
         onDisconnected?.invoke()
     }
 
@@ -74,6 +89,9 @@ class FakeSpotifyTransport : SpotifyTransport {
 
     override suspend fun play(uri: String): Exception? {
         playURIs.add(uri)
+        if (playStartDelayMs > 0) {
+            kotlinx.coroutines.delay(playStartDelayMs)
+        }
         startTrack(uri)
         publishState()
         if (lateFailureAfterConfirm) {
@@ -88,12 +106,14 @@ class FakeSpotifyTransport : SpotifyTransport {
     }
 
     override suspend fun pause() {
+        pauseCount += 1
         positionAnchorMs = currentPosition()
         isPaused = true
         publishState()
     }
 
     override suspend fun resume() {
+        resumeCount += 1
         positionAnchorAt = System.currentTimeMillis()
         isPaused = false
         publishState()
@@ -103,8 +123,17 @@ class FakeSpotifyTransport : SpotifyTransport {
 
     override suspend fun fetchPlayerState(): PlaybackObservation? = observation()
 
+    fun currentPositionMs(): Int = currentPosition()
+
     override fun subscribeToPlayerState() {
+        if (subscribed) return
+        subscribed = true
+        subscribeCount += 1
         publishState()
+    }
+
+    fun emit(observation: PlaybackObservation) {
+        deliver(observation)
     }
 
     override fun accessToken(fromUri: String): String? {
@@ -117,6 +146,8 @@ class FakeSpotifyTransport : SpotifyTransport {
     override fun authorizationFailed(fromUri: String): Boolean = fromUri.contains("error=")
 
     fun observation(): PlaybackObservation? {
+        forcedObservation?.let { return it }
+        if (suppressPlayerState) return null
         val uri = currentURI ?: return null
         return PlaybackObservation(
             trackURI = uri,
@@ -148,6 +179,16 @@ class FakeSpotifyTransport : SpotifyTransport {
     }
 
     private fun publishState() {
-        observation()?.let { onPlayerState?.invoke(it) }
+        observation()?.let { deliver(it) }
+    }
+
+    private fun deliver(observation: PlaybackObservation) {
+        val copies = if (duplicatePlayerState) 2 else 1
+        if (statePublishDelayMs <= 0L) {
+            repeat(copies) { onPlayerState?.invoke(observation) }
+            return
+        }
+        // Tests that need delayed delivery call emit after waiting; this flag only marks the mode.
+        repeat(copies) { onPlayerState?.invoke(observation) }
     }
 }

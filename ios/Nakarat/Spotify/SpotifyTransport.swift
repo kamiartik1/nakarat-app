@@ -53,6 +53,8 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     }
 
     func disconnect() {
+        subscribedToPlayerState = false
+        subscribeAttempts = 0
         appRemote.disconnect()
     }
 
@@ -130,26 +132,22 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     }
 
     func subscribeToPlayerState() {
+        guard !subscribedToPlayerState else { return }
         guard let playerAPI = appRemote.playerAPI else {
             scheduleSubscribeRetry()
             return
         }
         subscribeAttempts = 0
         playerAPI.delegate = self
-        playerAPI.subscribe(toPlayerState: { [weak self] _, _ in
-            guard let self else { return }
-            Task {
-                if let observation = await self.fetchPlayerState() {
-                    self.onPlayerState?(observation)
-                }
-            }
-        })
+        subscribedToPlayerState = true
+        playerAPI.subscribe(toPlayerState: { _, _ in })
     }
 
+    private var subscribedToPlayerState = false
     private var subscribeAttempts = 0
 
     private func scheduleSubscribeRetry() {
-        guard subscribeAttempts < 8 else { return }
+        guard !subscribedToPlayerState, subscribeAttempts < 8 else { return }
         subscribeAttempts += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.subscribeToPlayerState()
@@ -185,6 +183,7 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
 
 extension SpotifyAppRemoteTransport: SPTAppRemoteDelegate {
     func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        subscribedToPlayerState = false
         subscribeToPlayerState()
         onConnected?()
     }
@@ -194,6 +193,7 @@ extension SpotifyAppRemoteTransport: SPTAppRemoteDelegate {
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+        subscribedToPlayerState = false
         onDisconnected?()
     }
 }

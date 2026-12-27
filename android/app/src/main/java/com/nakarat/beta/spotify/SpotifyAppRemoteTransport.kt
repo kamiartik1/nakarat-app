@@ -24,6 +24,7 @@ class SpotifyAppRemoteTransport(
     private val appContext = context.applicationContext
     private var remote: SpotifyAppRemote? = null
     private var connectGeneration = 0
+    private var subscribedToPlayerState = false
 
     override var isConnected: Boolean = false
         private set
@@ -54,6 +55,7 @@ class SpotifyAppRemoteTransport(
                     }
                     remote = spotifyAppRemote
                     isConnected = spotifyAppRemote.isConnected
+                    subscribedToPlayerState = false
                     subscribeToPlayerState()
                     onConnected?.invoke()
                 }
@@ -70,6 +72,7 @@ class SpotifyAppRemoteTransport(
 
     override fun disconnect() {
         connectGeneration += 1
+        subscribedToPlayerState = false
         remote?.let { SpotifyAppRemote.disconnect(it) }
         remote = null
         if (isConnected) {
@@ -171,7 +174,10 @@ class SpotifyAppRemoteTransport(
     }
 
     override fun subscribeToPlayerState() {
-        remote?.playerApi?.subscribeToPlayerState()?.setEventCallback { state ->
+        if (subscribedToPlayerState) return
+        val playerApi = remote?.playerApi ?: return
+        subscribedToPlayerState = true
+        playerApi.subscribeToPlayerState().setEventCallback { state ->
             observation(state)?.let { onPlayerState?.invoke(it) }
         }
     }

@@ -437,7 +437,8 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         scanDebouncer.reset()
         scanController.leavePlayer(toScanner = true)
         if (!_session.value.player.demo) {
-            viewModelScope.launch { runCatching { spotify.pause() } }
+            val serial = spotify.playbackSerial
+            viewModelScope.launch { runCatching { spotify.pause(serial) } }
         }
         _session.update { it.copy(player = PlayerUiState(), playerError = null) }
     }

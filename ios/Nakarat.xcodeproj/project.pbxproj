@@ -10,9 +10,11 @@
 		0C46C116E9091E68ACE8BFDE /* NakaratApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD146CD3E0FDC64569A811FC /* NakaratApp.swift */; };
 		0C54EE5F496DE6DE79A61138 /* OnChangeCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B0D6E4B6BD8428C47F8685 /* OnChangeCompat.swift */; };
 		0E5472C5CC69AC7BC1C0515B /* PlaybackReconcilerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 955FE55032039DF5C568F714 /* PlaybackReconcilerTests.swift */; };
+		0EB7C48C0376A8AC1BE12382 /* UITestScanInjector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50EDBCAE0B72144E5E3102F7 /* UITestScanInjector.swift */; };
 		14A76A8A70C2CB06D17235CE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1239235684FBD054756796F /* Assets.xcassets */; };
 		25CA95C585995F355610CA81 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7AE0671F3FAC6E18FF528A /* AppPreferences.swift */; };
 		2AE012376AD3791F2D80CFB9 /* SpotifyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */; };
+		35C5F86E68F421DAA137FCF0 /* PlaybackScenarioMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 447D185C14805A5A01F52EE4 /* PlaybackScenarioMatrixTests.swift */; };
 		4067EE28A847C52D6D274580 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC8B90604F75AD449F55A6 /* RootView.swift */; };
 		41AAA02A91C858E0BB3AA679 /* Copy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652CC19D485CAC969698000A /* Copy.swift */; };
 		41F3C090BC3E0D1C0AA4A8C2 /* HiddenPlayerLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1FEF473E906A22CE819036 /* HiddenPlayerLogic.swift */; };
@@ -28,8 +30,10 @@
 		852E46BAA0435EE3DCD63309 /* SpotifyiOS in Frameworks */ = {isa = PBXBuildFile; productRef = C9E83FABFEFD691AD594D26B /* SpotifyiOS */; };
 		8A050FB57421324C0E9678B5 /* Poppins-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 70DD37D6F84BF5860A490B59 /* Poppins-Medium.ttf */; };
 		8B659D764F4BC0CBFD6D4BB9 /* SpotifyRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CD6778D10B7127446C626D /* SpotifyRemote.swift */; };
+		8C1803299DB8E0D5E17A2296 /* PlayerFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC10940A27D91E8A0335544 /* PlayerFlowUITests.swift */; };
 		99FB7FADBB00B4DC4BB4B73D /* PlaybackReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0068FB08741002E47963FB3 /* PlaybackReconciler.swift */; };
 		AAB65B30250929F8120132C6 /* AppModelScanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E4BF320132B92E72C35EE76 /* AppModelScanTests.swift */; };
+		AEB0C182E574D0944721330C /* UITestSpotifyTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 843F425B3A2F6CC574EEC677 /* UITestSpotifyTransport.swift */; };
 		B0C5B77437C1638C97D1C900 /* ScanDebouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 168021E1595B2324A130DE14 /* ScanDebouncer.swift */; };
 		BFC1A36581D120CEFE449C8B /* QrTrackParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */; };
 		C20B61945CAA058C7BAE9961 /* ScanDebouncerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */; };
@@ -52,6 +56,13 @@
 			remoteGlobalIDString = 5C5AB400542CBDC220149F28;
 			remoteInfo = Nakarat;
 		};
+		C08374D9C2B53EB007E46D7F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8AF19F2D09FF1657194D05DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5C5AB400542CBDC220149F28;
+			remoteInfo = Nakarat;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -64,16 +75,20 @@
 		32CD6778D10B7127446C626D /* SpotifyRemote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyRemote.swift; sourceTree = "<group>"; };
 		343CB1EEEDE7383993088807 /* ColdStartPlaybackMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColdStartPlaybackMachine.swift; sourceTree = "<group>"; };
 		3528BBAC228C1438E2ED1E3C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		447D185C14805A5A01F52EE4 /* PlaybackScenarioMatrixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackScenarioMatrixTests.swift; sourceTree = "<group>"; };
 		460901CE84D9316E86B60FD2 /* Poppins-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Regular.ttf"; sourceTree = "<group>"; };
 		47D58EE70B07EBF81103DC25 /* Poppins-Light.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Light.ttf"; sourceTree = "<group>"; };
 		4B2343BA9BE206E604632901 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
+		50EDBCAE0B72144E5E3102F7 /* UITestScanInjector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestScanInjector.swift; sourceTree = "<group>"; };
 		52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanDebouncerTests.swift; sourceTree = "<group>"; };
 		563A542E0EF3CBDFF3FA20BA /* PlaybackTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTiming.swift; sourceTree = "<group>"; };
 		596FED4E31B9F4C06EA697CE /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		5BC10940A27D91E8A0335544 /* PlayerFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerFlowUITests.swift; sourceTree = "<group>"; };
 		652CC19D485CAC969698000A /* Copy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Copy.swift; sourceTree = "<group>"; };
 		70DD37D6F84BF5860A490B59 /* Poppins-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Medium.ttf"; sourceTree = "<group>"; };
 		77EA3E2011864BB6042771A5 /* ShortUrlResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortUrlResolver.swift; sourceTree = "<group>"; };
 		7834A68F54F58B6BC8FC3043 /* FakeSpotifyTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeSpotifyTransport.swift; sourceTree = "<group>"; };
+		843F425B3A2F6CC574EEC677 /* UITestSpotifyTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSpotifyTransport.swift; sourceTree = "<group>"; };
 		8F2F79F666E767AC9EC93930 /* Poppins-ExtraBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-ExtraBold.ttf"; sourceTree = "<group>"; };
 		955FE55032039DF5C568F714 /* PlaybackReconcilerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackReconcilerTests.swift; sourceTree = "<group>"; };
 		99BC8B90604F75AD449F55A6 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -81,6 +96,7 @@
 		AE74A477837F1921762FEAF0 /* Poppins-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Bold.ttf"; sourceTree = "<group>"; };
 		B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyConfig.swift; sourceTree = "<group>"; };
 		B5878D7304962A0051D69B74 /* Poppins-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-SemiBold.ttf"; sourceTree = "<group>"; };
+		BACE5BEF5A9A34CB7C9C0490 /* NakaratUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NakaratUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BD146CD3E0FDC64569A811FC /* NakaratApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NakaratApp.swift; sourceTree = "<group>"; };
 		CA7AE0671F3FAC6E18FF528A /* AppPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreferences.swift; sourceTree = "<group>"; };
 		CFBF86F6547E45B4E0EDE03E /* Nakarat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Nakarat.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -111,6 +127,7 @@
 				F8A88A596B5CC526BE7667A4 /* Components.swift */,
 				00B0D6E4B6BD8428C47F8685 /* OnChangeCompat.swift */,
 				99BC8B90604F75AD449F55A6 /* RootView.swift */,
+				50EDBCAE0B72144E5E3102F7 /* UITestScanInjector.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -120,6 +137,7 @@
 			children = (
 				CFBF86F6547E45B4E0EDE03E /* Nakarat.app */,
 				10BFFBDE11D8678D22E0B79A /* NakaratTests.xctest */,
+				BACE5BEF5A9A34CB7C9C0490 /* NakaratUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -183,6 +201,14 @@
 			path = Fonts;
 			sourceTree = "<group>";
 		};
+		77F40D2FA1C6874230027A06 /* NakaratUITests */ = {
+			isa = PBXGroup;
+			children = (
+				5BC10940A27D91E8A0335544 /* PlayerFlowUITests.swift */,
+			);
+			path = NakaratUITests;
+			sourceTree = "<group>";
+		};
 		96EE0D954D61E81F91CF4189 /* Player */ = {
 			isa = PBXGroup;
 			children = (
@@ -202,6 +228,7 @@
 				7834A68F54F58B6BC8FC3043 /* FakeSpotifyTransport.swift */,
 				DDC30CD385F6E14AF873DB5B /* HiddenPlayerLogicTests.swift */,
 				955FE55032039DF5C568F714 /* PlaybackReconcilerTests.swift */,
+				447D185C14805A5A01F52EE4 /* PlaybackScenarioMatrixTests.swift */,
 				D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */,
 				52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */,
 			);
@@ -214,6 +241,7 @@
 				B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */,
 				32CD6778D10B7127446C626D /* SpotifyRemote.swift */,
 				FE8781645E40FEAD15BF4DFA /* SpotifyTransport.swift */,
+				843F425B3A2F6CC574EEC677 /* UITestSpotifyTransport.swift */,
 			);
 			path = Spotify;
 			sourceTree = "<group>";
@@ -223,6 +251,7 @@
 			children = (
 				56EBE9614D1CADCDFBD813EF /* Nakarat */,
 				A74F936293F9C8056764BEF3 /* NakaratTests */,
+				77F40D2FA1C6874230027A06 /* NakaratUITests */,
 				187965FB1039DFDC23E086D7 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -247,6 +276,24 @@
 			productName = NakaratTests;
 			productReference = 10BFFBDE11D8678D22E0B79A /* NakaratTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4E4F096A9B491FDD3098CEB7 /* NakaratUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C5A433861049FA99D676A42 /* Build configuration list for PBXNativeTarget "NakaratUITests" */;
+			buildPhases = (
+				DCF8EAF4FC08F0FCE7F564D7 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				461DAB7B816A1DF299E20882 /* PBXTargetDependency */,
+			);
+			name = NakaratUITests;
+			packageProductDependencies = (
+			);
+			productName = NakaratUITests;
+			productReference = BACE5BEF5A9A34CB7C9C0490 /* NakaratUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		5C5AB400542CBDC220149F28 /* Nakarat */ = {
 			isa = PBXNativeTarget;
@@ -281,6 +328,11 @@
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
+					4E4F096A9B491FDD3098CEB7 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+						TestTargetID = 5C5AB400542CBDC220149F28;
+					};
 					5C5AB400542CBDC220149F28 = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -306,6 +358,7 @@
 			targets = (
 				5C5AB400542CBDC220149F28 /* Nakarat */,
 				228440013EB10504EE1C8FBA /* NakaratTests */,
+				4E4F096A9B491FDD3098CEB7 /* NakaratUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -352,6 +405,8 @@
 				2AE012376AD3791F2D80CFB9 /* SpotifyConfig.swift in Sources */,
 				8B659D764F4BC0CBFD6D4BB9 /* SpotifyRemote.swift in Sources */,
 				CAC97E32501F7672FFEE8479 /* SpotifyTransport.swift in Sources */,
+				0EB7C48C0376A8AC1BE12382 /* UITestScanInjector.swift in Sources */,
+				AEB0C182E574D0944721330C /* UITestSpotifyTransport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -364,14 +419,28 @@
 				77610EC5E7A2F9892ED9D27E /* FakeSpotifyTransport.swift in Sources */,
 				6F699B5055F3DF1AE8278EC4 /* HiddenPlayerLogicTests.swift in Sources */,
 				0E5472C5CC69AC7BC1C0515B /* PlaybackReconcilerTests.swift in Sources */,
+				35C5F86E68F421DAA137FCF0 /* PlaybackScenarioMatrixTests.swift in Sources */,
 				BFC1A36581D120CEFE449C8B /* QrTrackParserTests.swift in Sources */,
 				C20B61945CAA058C7BAE9961 /* ScanDebouncerTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DCF8EAF4FC08F0FCE7F564D7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8C1803299DB8E0D5E17A2296 /* PlayerFlowUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		461DAB7B816A1DF299E20882 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5C5AB400542CBDC220149F28 /* Nakarat */;
+			targetProxy = C08374D9C2B53EB007E46D7F /* PBXContainerItemProxy */;
+		};
 		AB702625CCBAE07E0684E018 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 5C5AB400542CBDC220149F28 /* Nakarat */;
@@ -465,6 +534,44 @@
 			};
 			name = Release;
 		};
+		46E8446647911518A965BD3B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Nakarat;
+			};
+			name = Debug;
+		};
+		72AB70242F81AB33DFDAF034 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Nakarat;
+			};
+			name = Release;
+		};
 		8C82E3E18A83D8854200757F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -550,7 +657,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -559,7 +666,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;
@@ -577,7 +684,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -586,7 +693,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;
@@ -614,6 +721,15 @@
 			buildConfigurations = (
 				8C82E3E18A83D8854200757F /* Debug */,
 				2D148D063CD7EE2EDD71CBBD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5C5A433861049FA99D676A42 /* Build configuration list for PBXNativeTarget "NakaratUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				46E8446647911518A965BD3B /* Debug */,
+				72AB70242F81AB33DFDAF034 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

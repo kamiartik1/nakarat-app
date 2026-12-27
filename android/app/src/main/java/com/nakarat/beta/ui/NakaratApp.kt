@@ -572,6 +572,15 @@ private fun HomeScreen(
                     Icon(Icons.Outlined.Settings, contentDescription = copy.settingsTitle, tint = PrimaryText)
                 }
             }
+            Text(
+                text = "v${com.nakarat.beta.BuildConfig.VERSION_NAME} (build ${com.nakarat.beta.BuildConfig.VERSION_CODE})",
+                color = SecondaryText,
+                fontFamily = Poppins,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 8.dp),
+            )
         }
     }
 }

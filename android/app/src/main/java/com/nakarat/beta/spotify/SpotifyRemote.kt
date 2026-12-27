@@ -52,12 +52,21 @@ class SpotifyRemote(
     private var storedToken: String? = accessToken?.takeIf { it.isNotBlank() }
     private var playGeneration = 0
     private var confirmedGeneration = 0
+    private var commandSerial = 0
+    private var expectPaused = false
+    private var commandSettled = true
+    var playbackSerial = 0
+        private set
+    private var subscribed = false
     private val progressClock = PlaybackProgressClock()
 
     init {
         transport.onConnected = { handleConnected() }
         transport.onConnectFailed = { handleConnectFailed() }
-        transport.onDisconnected = { _isConnected.value = false }
+        transport.onDisconnected = {
+            _isConnected.value = false
+            subscribed = false
+        }
         transport.onPlayerState = { apply(it) }
         if (!storedToken.isNullOrBlank()) {
             transport.accessToken = storedToken
@@ -83,7 +92,7 @@ class SpotifyRemote(
         requestedTrackURI = uri
         if (isPlayingRequestedTrack) return true
         connectAndWait(timing.connectRetryMs)
-        transport.subscribeToPlayerState()
+        subscribeOnce()
         return waitForRequestedTrack(uri, timing.confirmMs)
     }
 
@@ -134,7 +143,11 @@ class SpotifyRemote(
     }
 
     fun appBecameActive() {
-        connectIfPossible()
+        if (transport.isConnected) {
+            subscribeOnce()
+        } else {
+            connectIfPossible()
+        }
         tickProgress()
         if (!(authorizeInFlight || _phase.value == PlaybackPhase.WAITING_FOR_SPOTIFY_RETURN ||
                 _phase.value == PlaybackPhase.RECONNECTING)
@@ -155,10 +168,17 @@ class SpotifyRemote(
     suspend fun play(trackId: String) {
         val uri = "spotify:track:$trackId"
         val generation = ++playGeneration
+        playbackSerial += 1
+        commandSerial += 1
+        expectPaused = false
+        commandSettled = false
         pendingTrackURI = uri
         requestedTrackURI = uri
         _phase.value = PlaybackPhase.IDLE
         playInFlight = true
+        lastObservation = null
+        progressClock.reset()
+        _snapshot.value = HiddenPlaybackSnapshot(isPlaying = true, progressMs = 0, durationMs = 0)
         try {
             advance(PlaybackEvent.Scan(connected = transport.isConnected, hasToken = hasAccessToken))
             try {
@@ -217,10 +237,30 @@ class SpotifyRemote(
     }
 
     suspend fun pause() {
-        if (!transport.isConnected) return
+        pause(playbackSerial)
+    }
+
+    /** A pause started while leaving the player must not stop a song a newer scan already started. */
+    suspend fun pause(serial: Int) {
+        if (serial != playbackSerial) return
+        commandSerial += 1
+        val serialNow = commandSerial
+        expectPaused = true
+        commandSettled = false
+        progressClock.resync(
+            positionMs = _snapshot.value.progressMs,
+            durationMs = _snapshot.value.durationMs,
+            playing = false,
+        )
+        tickProgress()
+        if (!transport.isConnected) {
+            connectAndWait(timing.connectRetryMs)
+        }
+        if (serial != playbackSerial || !transport.isConnected) return
         transport.pause()
-        refreshSnapshot()
-        if (_snapshot.value.isPlaying) {
+        if (serial != playbackSerial || serialNow != commandSerial) return
+        transport.fetchPlayerState()?.let { apply(it, serialNow) }
+        if (serial == playbackSerial && serialNow == commandSerial) {
             progressClock.resync(
                 positionMs = _snapshot.value.progressMs,
                 durationMs = _snapshot.value.durationMs,
@@ -231,6 +271,10 @@ class SpotifyRemote(
     }
 
     suspend fun resume() {
+        commandSerial += 1
+        val serialNow = commandSerial
+        expectPaused = false
+        commandSettled = false
         if (!transport.isConnected) {
             val connected = connectAndWait(timing.connectRetryMs)
             if (!connected) {
@@ -243,8 +287,9 @@ class SpotifyRemote(
             }
         }
         transport.resume()
-        refreshSnapshot()
-        if (lastObservation == null) {
+        if (serialNow != commandSerial) return
+        transport.fetchPlayerState()?.let { apply(it, serialNow) }
+        if (serialNow == commandSerial) {
             progressClock.resync(
                 positionMs = _snapshot.value.progressMs,
                 durationMs = _snapshot.value.durationMs,
@@ -271,14 +316,22 @@ class SpotifyRemote(
 
     suspend fun refreshSnapshot() {
         if (!transport.isConnected) return
-        transport.fetchPlayerState()?.let { apply(it) }
+        subscribeOnce()
+        val serial = commandSerial
+        transport.fetchPlayerState()?.let { apply(it, serial) }
         tickProgress()
+    }
+
+    private fun subscribeOnce() {
+        if (!transport.isConnected || subscribed) return
+        subscribed = true
+        transport.subscribeToPlayerState()
     }
 
     fun tickProgress() {
         if (progressClock.snapshot().durationMs == 0 && lastObservation == null) return
         _snapshot.value = progressClock.snapshot()
-        if (isPlayingRequestedTrack) {
+        if (isPlayingRequestedTrack && !expectPaused) {
             markConfirmed(playGeneration)
         }
     }
@@ -293,14 +346,12 @@ class SpotifyRemote(
 
     private suspend fun playAndConfirm(uri: String) {
         _phase.value = PlaybackPhase.ISSUING_PLAY
-        transport.subscribeToPlayerState()
-        if (waitForRequestedTrack(uri, minOf(600L, timing.confirmMs))) {
-            return
-        }
+        subscribeOnce()
 
         var lastCallbackFailed = false
         for (attempt in 1..PlaybackReconciler.MAX_ATTEMPTS) {
             _phase.value = PlaybackPhase.ISSUING_PLAY
+            // Every scan issues play for the newly scanned URI, even if another song is already active.
             val error = transport.play(uri)
             lastCallbackFailed = error != null
             if (lastCallbackFailed) {
@@ -323,7 +374,7 @@ class SpotifyRemote(
             }
             _isConnected.value = false
             if (connectAndWait(timing.connectRetryMs)) {
-                transport.subscribeToPlayerState()
+                subscribeOnce()
                 continue
             }
             wakeAndConfirm(uri)
@@ -360,12 +411,8 @@ class SpotifyRemote(
                 _phase.value = PlaybackPhase.RECONNECTING
                 if (connectAndWait(timing.connectRetryMs, showAuthView = true)) {
                     advance(PlaybackEvent.ConnectSucceeded)
-                    transport.subscribeToPlayerState()
-                    _phase.value = PlaybackPhase.CONFIRMING_PLAYBACK
-                    if (waitForRequestedTrack(uri, timing.confirmMs)) {
-                        return
-                    }
-                    advance(PlaybackEvent.RequestedTrackNotReady)
+                    subscribeOnce()
+                    _phase.value = PlaybackPhase.ISSUING_PLAY
                     val error = transport.play(uri)
                     if (waitForRequestedTrack(uri, timing.confirmMs)) {
                         return
@@ -438,7 +485,8 @@ class SpotifyRemote(
     private fun handleConnected() {
         _isConnected.value = true
         connectRetries = 0
-        transport.subscribeToPlayerState()
+        subscribed = false
+        subscribeOnce()
         flushConnectWaiters(success = true)
         lastObservation?.let { apply(it) }
         if (authorizeInFlight) {
@@ -462,15 +510,33 @@ class SpotifyRemote(
         }
     }
 
-    private fun apply(observation: PlaybackObservation) {
+    private fun apply(observation: PlaybackObservation, serial: Int? = null) {
+        if (serial != null && serial != commandSerial) return
+        val requested = requestedTrackURI?.let { PlaybackReconciler.trackID(it) }
+        val observed = PlaybackReconciler.trackID(observation.trackURI)
+        if (requested != null && observed != null && requested != observed) return
+        if (!commandSettled && observation.isPaused != expectPaused) return
+        if (observation.isPaused == expectPaused) {
+            commandSettled = true
+        }
         lastObservation = observation
+        val duration = if (observation.durationMs > 0) {
+            observation.durationMs
+        } else {
+            progressClock.snapshot().durationMs
+        }
+        val position = if (observation.durationMs == 0 && observation.positionMs == 0) {
+            progressClock.snapshot().progressMs
+        } else {
+            observation.positionMs
+        }
         progressClock.resync(
-            positionMs = observation.positionMs,
-            durationMs = observation.durationMs,
+            positionMs = position,
+            durationMs = duration,
             playing = !observation.isPaused,
         )
         _snapshot.value = progressClock.snapshot()
-        if (isPlayingRequestedTrack) {
+        if (isPlayingRequestedTrack && !expectPaused) {
             markConfirmed(playGeneration)
         }
     }
@@ -479,11 +545,8 @@ class SpotifyRemote(
         if (generation != playGeneration) return
         confirmedGeneration = generation
         advance(PlaybackEvent.RequestedTrackPlaying)
-        val current = progressClock.snapshot()
-        _snapshot.value = if (current.durationMs > 0 || lastObservation != null) {
-            current.copy(isPlaying = true)
-        } else {
-            _snapshot.value.copy(isPlaying = true)
+        if (!expectPaused) {
+            _snapshot.value = progressClock.snapshot().copy(isPlaying = true)
         }
     }
 

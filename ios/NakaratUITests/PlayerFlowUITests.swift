@@ -1,0 +1,84 @@
+import XCTest
+
+final class PlayerFlowUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    func testPauseProgressAndRescanResetOnTheRealPlayerScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["home-version"].waitForExistence(timeout: 2))
+        play.tap()
+
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+
+        let toggle = app.buttons["player-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 4))
+
+        let progress = app.staticTexts["player-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 4))
+        let duration = app.staticTexts["player-duration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 4))
+        XCTAssertEqual(duration.label, "3:28")
+
+        let firstProgress = progress.label
+        let moved = expectation(description: "progress moves")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            if progress.label != firstProgress && progress.label != "0:00" {
+                moved.fulfill()
+            }
+        }
+        wait(for: [moved], timeout: 3)
+        XCTAssertNotEqual(progress.label, firstProgress)
+
+        toggle.tap()
+        let paused = NSPredicate(format: "label CONTAINS %@", "DURAKLATILDI")
+        let pausedExpectation = XCTNSPredicateExpectation(predicate: paused, object: status)
+        wait(for: [pausedExpectation], timeout: 4)
+
+        let pausedProgress = progress.label
+        let stayed = expectation(description: "progress stays paused")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            if progress.label == pausedProgress {
+                stayed.fulfill()
+            }
+        }
+        wait(for: [stayed], timeout: 2)
+        let pausedSeconds = Self.seconds(pausedProgress)
+
+        let scanNext = app.buttons["player-scan-next"]
+        XCTAssertTrue(scanNext.waitForExistence(timeout: 2))
+        scanNext.tap()
+
+        let scanB = app.buttons["uitest-scan-b"]
+        XCTAssertTrue(scanB.waitForExistence(timeout: 4))
+        scanB.tap()
+
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertTrue(progress.waitForExistence(timeout: 4))
+        // A new card restarts the clock. It must be back near the beginning, not still at the paused song.
+        XCTAssertLessThan(Self.seconds(progress.label), max(2, pausedSeconds))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+
+        let playing = NSPredicate(format: "label CONTAINS %@", "ÇALIYOR")
+        let playingExpectation = XCTNSPredicateExpectation(predicate: playing, object: status)
+        wait(for: [playingExpectation], timeout: 4)
+        XCTAssertEqual(duration.label, "3:28")
+    }
+
+    private static func seconds(_ label: String) -> Int {
+        let parts = label.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return -1 }
+        return parts[0] * 60 + parts[1]
+    }
+}

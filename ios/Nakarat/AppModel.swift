@@ -70,6 +70,23 @@ final class AppModel: ObservableObject {
     var copy: Copy { Copy.of(language) }
     var connected: Bool { spotify.isAuthorized || spotify.hasAccessToken }
 
+    static func makeForLaunch() -> AppModel {
+        guard UITestLaunch.isEnabled else { return AppModel() }
+        AppPreferences.onboarded = true
+        AppPreferences.demoMode = false
+        AppPreferences.afterAuth = false
+        AppPreferences.accessToken = "uitest-token"
+        let fake = UITestSpotifyTransport.shared
+        fake.accessToken = "uitest-token"
+        fake.isKilled = false
+        let remote = SpotifyRemote(transport: fake, accessToken: "uitest-token")
+        fake.connect()
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .home
+        return model
+    }
+
     init(resolver: ShortUrlResolving = ShortUrlResolver(), spotify: SpotifyRemote? = nil) {
         self.resolver = resolver
         self.spotify = spotify ?? SpotifyRemote()
@@ -203,16 +220,22 @@ final class AppModel: ObservableObject {
             do {
                 if player.isPlaying {
                     await spotify.pause()
-                    player.isPlaying = false
-                    progressTask?.cancel()
-                    previewTask?.cancel()
+                    player.isPlaying = spotify.snapshot.isPlaying
+                    if player.isPlaying {
+                        startProgressTicker()
+                    } else {
+                        progressTask?.cancel()
+                        previewTask?.cancel()
+                    }
                 } else {
                     try await spotify.resume()
-                    player.isPlaying = true
+                    player.isPlaying = spotify.snapshot.isPlaying
                     progressAnchorMs = player.progressMs
                     progressAnchorDate = Date()
-                    startProgressTicker()
-                    armPreviewStop()
+                    if player.isPlaying {
+                        startProgressTicker()
+                        armPreviewStop()
+                    }
                 }
             } catch {
                 if spotify.isPlayingRequestedTrack {
@@ -266,10 +289,10 @@ final class AppModel: ObservableObject {
         previewTask?.cancel()
         demoTask?.cancel()
         progressTask?.cancel()
-        stateWatch?.cancel()
         previewStartedAt = nil
         if !demoMode {
-            Task { await spotify.pause() }
+            let serial = spotify.playbackSerial
+            Task { await spotify.pause(ifSerial: serial) }
         }
         player = .idle
         screen = next
@@ -332,9 +355,6 @@ final class AppModel: ObservableObject {
             }
             error = nil
             armPreviewStop()
-            if player.durationMs == 0 {
-                startStateWatch()
-            }
         } catch {
             guard requestID == playRequestID else { return }
             // The play callback can fail after Spotify has already started the card.
@@ -382,22 +402,7 @@ final class AppModel: ObservableObject {
         } else {
             progressTask?.cancel()
         }
-        if snapshot.durationMs == 0 {
-            startStateWatch()
-        }
         clearPlaybackErrorIfConfirmed()
-    }
-
-    private var stateWatch: Task<Void, Never>?
-
-    private func startStateWatch() {
-        stateWatch?.cancel()
-        stateWatch = Task { [weak self] in
-            while let self, !Task.isCancelled, self.screen == .player, !self.demoMode, self.player.durationMs == 0 {
-                self.spotify.refreshSnapshot()
-                try? await Task.sleep(nanoseconds: 300_000_000)
-            }
-        }
     }
 
     private func clearPlaybackErrorIfConfirmed() {

@@ -2,6 +2,7 @@ import Foundation
 @testable import Nakarat
 
 /// In-memory Spotify used by the scan-to-play simulation tests.
+/// Position advances while playing, freezes on pause, and resets when a new track starts.
 final class FakeSpotifyTransport: SpotifyTransport {
     var isConnected = false
     var accessToken: String?
@@ -20,17 +21,32 @@ final class FakeSpotifyTransport: SpotifyTransport {
     var playCallbackFails = false
     /// Hold the play callback so a failure can arrive after player state already confirmed playback.
     var playCallbackDelayNanoseconds: UInt64 = 0
+    /// Delay before the fake actually starts the requested track.
+    var playStartDelayNanoseconds: UInt64 = 0
+    /// Delay before a player-state event is delivered.
+    var statePublishDelayNanoseconds: UInt64 = 0
+    /// Deliver each player-state event twice.
+    var duplicatePlayerState = false
     var wakeStartsRequestedTrack = true
     /// Hold player state back so playback can succeed before duration arrives.
     var suppressPlayerState = false
+    /// When set, fetch and events report this observation instead of the live one.
+    var forcedObservation: PlaybackObservation?
     private(set) var playCallbackFinished = false
     private(set) var subscribeCount = 0
+    private var subscribed = false
 
     private(set) var authorizeURIs: [String] = []
     private(set) var playURIs: [String] = []
+    private(set) var pauseCount = 0
+    private(set) var resumeCount = 0
     private(set) var connectCount = 0
     private(set) var currentURI: String?
     private(set) var isPaused = true
+    var durationMs = 208_000
+
+    private var positionAnchorMs = 0
+    private var positionAnchorAt = Date()
 
     func connect() {
         connectCount += 1
@@ -46,12 +62,15 @@ final class FakeSpotifyTransport: SpotifyTransport {
             return
         }
         isConnected = true
+        subscribed = false
         onConnected?()
         publishState()
     }
 
     func disconnect() {
+        freezePosition()
         isConnected = false
+        subscribed = false
         onDisconnected?()
     }
 
@@ -63,8 +82,7 @@ final class FakeSpotifyTransport: SpotifyTransport {
             accessToken = "fake-token"
         }
         if wakeStartsRequestedTrack {
-            currentURI = uri
-            isPaused = false
+            startTrack(uri)
         }
         publishState()
         return true
@@ -73,8 +91,10 @@ final class FakeSpotifyTransport: SpotifyTransport {
     func play(uri: String) async -> Error? {
         playURIs.append(uri)
         playCallbackFinished = false
-        currentURI = uri
-        isPaused = false
+        if playStartDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: playStartDelayNanoseconds)
+        }
+        startTrack(uri)
         publishState()
         if playCallbackDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: playCallbackDelayNanoseconds)
@@ -92,23 +112,38 @@ final class FakeSpotifyTransport: SpotifyTransport {
         publishState()
     }
 
+    /// Push an arbitrary player-state sample, including a stale or out-of-order one.
+    func emit(_ observation: PlaybackObservation) {
+        deliver(observation)
+    }
+
     func pause() async {
+        pauseCount += 1
+        freezePosition()
         isPaused = true
         publishState()
     }
 
     func resume() async throws {
+        resumeCount += 1
         isPaused = false
+        positionAnchorAt = Date()
         publishState()
     }
 
-    func seekToStart() async throws {}
+    func seekToStart() async throws {
+        positionAnchorMs = 0
+        positionAnchorAt = Date()
+        publishState()
+    }
 
     func fetchPlayerState() async -> PlaybackObservation? {
         observation()
     }
 
     func subscribeToPlayerState() {
+        guard !subscribed else { return }
+        subscribed = true
         subscribeCount += 1
         publishState()
     }
@@ -125,17 +160,56 @@ final class FakeSpotifyTransport: SpotifyTransport {
     }
 
     func observation() -> PlaybackObservation? {
+        if let forcedObservation { return forcedObservation }
         guard !suppressPlayerState, let currentURI else { return nil }
         return PlaybackObservation(
             trackURI: currentURI,
             isPaused: isPaused,
-            positionMs: isPaused ? 0 : 1500,
-            durationMs: 208_000
+            positionMs: currentPosition(),
+            durationMs: durationMs
         )
+    }
+
+    func currentPosition() -> Int {
+        if isPaused { return max(0, positionAnchorMs) }
+        let elapsed = Int(Date().timeIntervalSince(positionAnchorAt) * 1000)
+        return min(durationMs, max(0, positionAnchorMs + elapsed))
+    }
+
+    private func startTrack(_ uri: String) {
+        if currentURI != uri {
+            positionAnchorMs = 0
+        } else if isPaused {
+            freezePosition()
+        }
+        currentURI = uri
+        isPaused = false
+        positionAnchorAt = Date()
+    }
+
+    private func freezePosition() {
+        positionAnchorMs = currentPosition()
     }
 
     private func publishState() {
         guard let observation = observation() else { return }
-        onPlayerState?(observation)
+        deliver(observation)
+    }
+
+    private func deliver(_ observation: PlaybackObservation) {
+        let copies = duplicatePlayerState ? 2 : 1
+        if statePublishDelayNanoseconds == 0 {
+            for _ in 0..<copies {
+                onPlayerState?(observation)
+            }
+            return
+        }
+        let delay = statePublishDelayNanoseconds
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delay)
+            for _ in 0..<copies {
+                self.onPlayerState?(observation)
+            }
+        }
     }
 }

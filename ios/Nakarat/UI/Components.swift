@@ -95,6 +95,7 @@ struct PrimaryButton: View {
     var trailing: String? = nil
     var fill: Color = Brand.crimson
     var foreground: Color = .white
+    var accessibilityID: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -120,6 +121,7 @@ struct PrimaryButton: View {
             .shadow(color: fill.opacity(0.28), radius: 16, y: 8)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(accessibilityID ?? title)
     }
 }
 
@@ -190,6 +192,7 @@ struct StatusPill: View {
         .background(Brand.card.opacity(0.92))
         .overlay(Capsule().stroke(Brand.border, lineWidth: 1))
         .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
     }
 }
 

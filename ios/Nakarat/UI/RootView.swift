@@ -28,6 +28,11 @@ struct RootView: View {
             }
         }
         .environment(\.copy, copy)
+        .overlay(alignment: .topLeading) {
+            if UITestLaunch.isEnabled {
+                UITestScanInjector()
+            }
+        }
         .sheet(isPresented: $model.privacyOpen) {
             PrivacySheet()
                 .environmentObject(model)
@@ -383,7 +388,7 @@ struct HomeScreen: View {
                 Spacer()
                 BrandIcon(size: 240)
                 Spacer()
-                PrimaryButton(title: copy.homePlay) {
+                PrimaryButton(title: copy.homePlay, accessibilityID: "home-play") {
                     model.openScanner()
                 }
                 HStack(spacing: 10) {
@@ -398,6 +403,14 @@ struct HomeScreen: View {
                 .padding(.bottom, 8)
             }
             .padding(.horizontal, 24)
+            .overlay(alignment: .bottomTrailing) {
+                Text(AppVersionLabel.text)
+                    .font(Poppins.regular(11))
+                    .foregroundStyle(Brand.muted)
+                    .padding(.trailing, 4)
+                    .padding(.bottom, 2)
+                    .accessibilityIdentifier("home-version")
+            }
         }
     }
 }
@@ -610,6 +623,7 @@ struct PlayerScreen: View {
                         ),
                         active: model.player.isPlaying
                     )
+                    .accessibilityIdentifier("player-status")
                 }
                 Spacer()
                 ZStack {
@@ -626,6 +640,7 @@ struct PlayerScreen: View {
                             .shadow(color: Brand.crimson.opacity(0.4), radius: 12, y: 8)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("player-toggle")
                     .simultaneousGesture(
                         TapGesture(count: 2).onEnded { model.restart() }
                     )
@@ -654,8 +669,10 @@ struct PlayerScreen: View {
                     .frame(height: 14)
                     HStack {
                         Text(HiddenPlayerLogic.formatTime(model.player.progressMs))
+                            .accessibilityIdentifier("player-progress")
                         Spacer()
                         Text(model.player.durationMs > 0 ? HiddenPlayerLogic.formatTime(model.player.durationMs) : "--:--")
+                            .accessibilityIdentifier("player-duration")
                     }
                     .font(Poppins.regular(12))
                     .foregroundStyle(Brand.muted)
@@ -694,6 +711,7 @@ struct PlayerScreen: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("player-scan-next")
                 .padding(.bottom, 8)
             }
             .padding(.horizontal, 20)
