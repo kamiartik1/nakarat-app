@@ -11,7 +11,6 @@ import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.protocol.types.PlayerState
 import com.spotify.sdk.android.auth.AuthorizationResponse
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,6 +24,8 @@ class SpotifyAppRemoteTransport(
     private var remote: SpotifyAppRemote? = null
     private var connectGeneration = 0
     private var subscribedToPlayerState = false
+    var lastConnectError: String? = null
+        private set
 
     override var isConnected: Boolean = false
         private set
@@ -64,6 +65,8 @@ class SpotifyAppRemoteTransport(
                     if (generation != connectGeneration) return
                     remote = null
                     isConnected = false
+                    lastConnectError = throwable.message ?: throwable.javaClass.simpleName
+                    PlaybackDiagnostics.record("connect failed $lastConnectError")
                     onConnectFailed?.invoke()
                 }
             },
@@ -105,8 +108,10 @@ class SpotifyAppRemoteTransport(
             }.getOrDefault(false)
             if (!fallbackLaunched) return@withContext false
         }
-        // Give Spotify a moment to start the scanned track, then return to Nakarat.
-        delay(900)
+        true
+    }
+
+    override fun returnToForeground() {
         val back = Intent(appContext, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -116,7 +121,6 @@ class SpotifyAppRemoteTransport(
             )
         }
         runCatching { appContext.startActivity(back) }
-        true
     }
 
     override suspend fun play(uri: String): Exception? {

@@ -282,7 +282,22 @@ struct SpotifyScreen: View {
                     model.skipSpotify()
                 }
                 .padding(.top, 12)
-                .padding(.bottom, 8)
+                if let error = model.error {
+                    Text(error.message(copy))
+                        .font(Poppins.regular(13))
+                        .foregroundStyle(Brand.crimson)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 12)
+                    if error == .spotifyMissing {
+                        Button(copy.installSpotify) {
+                            model.openSpotifyStore()
+                        }
+                        .font(Poppins.semibold(14))
+                        .foregroundStyle(Brand.spotify)
+                        .padding(.top, 8)
+                    }
+                }
+                Spacer().frame(height: 8)
             }
             .padding(.horizontal, 24)
         }

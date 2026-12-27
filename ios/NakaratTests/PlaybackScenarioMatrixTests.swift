@@ -145,7 +145,7 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         let session = makeSession(killed: false)
         session.fake.connect()
         try await waitUntilConnected(session.fake)
-        let tracks = (0..<10).map { String(format: "track%02dxxxxxxxxxxxx", $0) }
+        let tracks = (0..<10).map { String(format: "track%02dxxxxxxxxxxxxxxx", $0) }
 
         for (index, track) in tracks.enumerated() {
             session.model.screen = .scanner

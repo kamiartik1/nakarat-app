@@ -13,9 +13,11 @@ protocol ShortUrlResolving {
 final class ShortUrlResolver: ShortUrlResolving {
     private let session: URLSession
     private let maxHops = 8
+    private let extraAllowedHosts: Set<String>
 
-    init(session: URLSession = ShortUrlResolver.makeSession()) {
+    init(session: URLSession = ShortUrlResolver.makeSession(), extraAllowedHosts: Set<String> = []) {
         self.session = session
+        self.extraAllowedHosts = extraAllowedHosts
     }
 
     static func makeSession() -> URLSession {
@@ -32,7 +34,7 @@ final class ShortUrlResolver: ShortUrlResolving {
         if let id = QrTrackParser.parseTrackId(current) {
             return id
         }
-        guard QrTrackParser.isShortLink(current) else {
+        guard QrTrackParser.isShortLink(current) || QrTrackParser.isAllowedRedirect(current, extraHosts: extraAllowedHosts) else {
             throw ShortUrlResolverError.invalid
         }
 
@@ -43,9 +45,9 @@ final class ShortUrlResolver: ShortUrlResolving {
             request.setValue("NakaratIOS/0.1", forHTTPHeaderField: "User-Agent")
             request.setValue("text/html,application/json;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
 
-            let (data, response): (Data, URLResponse)
+            let (_, response): (Data, URLResponse)
             do {
-                (data, response) = try await session.data(for: request)
+                (_, response) = try await session.data(for: request)
             } catch {
                 throw ShortUrlResolverError.network
             }
@@ -58,20 +60,20 @@ final class ShortUrlResolver: ShortUrlResolving {
                 guard let location = http.value(forHTTPHeaderField: "Location"), !location.isEmpty else {
                     throw ShortUrlResolverError.unresolved
                 }
-                if let id = QrTrackParser.extractTrackId(fromRedirect: location, baseURL: current) {
+                let resolved = QrTrackParser.resolveAgainst(baseURL: current, location: location)
+                guard QrTrackParser.isAllowedRedirect(resolved, extraHosts: extraAllowedHosts) else {
+                    throw ShortUrlResolverError.unresolved
+                }
+                if let id = QrTrackParser.parseTrackId(resolved) {
                     return id
                 }
-                current = QrTrackParser.resolveAgainst(baseURL: current, location: location)
-                if let id = QrTrackParser.parseTrackId(current) {
-                    return id
-                }
+                current = resolved
                 continue
             }
 
-            if let finalURL = http.url?.absoluteString, let id = QrTrackParser.parseTrackId(finalURL) {
-                return id
-            }
-            if let body = String(data: data, encoding: .utf8), let id = QrTrackParser.parseTrackId(body) {
+            if let finalURL = http.url?.absoluteString,
+               QrTrackParser.isAllowedRedirect(finalURL, extraHosts: extraAllowedHosts),
+               let id = QrTrackParser.parseTrackId(finalURL) {
                 return id
             }
             throw ShortUrlResolverError.unresolved

@@ -19,6 +19,8 @@ final class FakeSpotifyTransport: SpotifyTransport {
     var connectFailuresRemaining = 0
     /// Play callback reports an error even though the track starts.
     var playCallbackFails = false
+    /// Hold the play callback until the caller times out.
+    var playCallbackHangs = false
     /// Hold the play callback so a failure can arrive after player state already confirmed playback.
     var playCallbackDelayNanoseconds: UInt64 = 0
     /// Delay before the fake actually starts the requested track.
@@ -134,6 +136,9 @@ final class FakeSpotifyTransport: SpotifyTransport {
                 try? await Task.sleep(nanoseconds: delay)
                 self.publishState()
             }
+        }
+        if playCallbackHangs {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
         }
         if playCallbackDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: playCallbackDelayNanoseconds)

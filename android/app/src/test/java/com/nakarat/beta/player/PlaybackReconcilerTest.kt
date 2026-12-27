@@ -137,4 +137,29 @@ class PlaybackReconcilerTest {
         assertEquals("4cOdK2wGLETKBW3PvgPWqT", PlaybackReconciler.trackID("4cOdK2wGLETKBW3PvgPWqT"))
         assertNull(PlaybackReconciler.trackID("spotify:album:123"))
     }
+
+    @Test
+    fun skipAfterAcceptedRelinkIsNotTreatedAsStarted() {
+        val relink = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        assertTrue(
+            PlaybackReconciler.playbackStarted(
+                requested,
+                PlaybackObservation(relink, isPaused = false, positionMs = 800, durationMs = 208000),
+                "spotify:track:11dFghVXANMlKmJXsNCbNl",
+            ),
+        )
+        assertFalse(
+            PlaybackReconciler.playbackStarted(
+                requested,
+                PlaybackObservation(
+                    trackURI = "spotify:track:11dFghVXANMlKmJXsNCbNl",
+                    isPaused = false,
+                    positionMs = 2000,
+                    durationMs = 180000,
+                ),
+                "spotify:track:11dFghVXANMlKmJXsNCbNl",
+                relink,
+            ),
+        )
+    }
 }

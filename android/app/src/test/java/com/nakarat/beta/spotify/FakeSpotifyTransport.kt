@@ -17,6 +17,7 @@ class FakeSpotifyTransport : SpotifyTransport {
     var isInstalled = true
     var connectFailuresRemaining = 0
     var playCallbackFails = false
+    var playCallbackHangs = false
     var wakeStartsRequestedTrack = true
 
     val authorizeURIs = mutableListOf<String>()
@@ -115,6 +116,9 @@ class FakeSpotifyTransport : SpotifyTransport {
             isPaused = false
         }
         publishState()
+        if (playCallbackHangs) {
+            kotlinx.coroutines.delay(30_000)
+        }
         if (lateFailureAfterConfirm) {
             kotlinx.coroutines.delay(40)
             return Exception("late wake timeout")
@@ -169,7 +173,9 @@ class FakeSpotifyTransport : SpotifyTransport {
     fun observation(): PlaybackObservation? {
         forcedObservation?.let { return it }
         if (suppressPlayerState) return null
-        val uri = reportedURIOverride ?: currentURI ?: return null
+        // Relink override applies only after this fake has started a track.
+        val playingURI = currentURI ?: return null
+        val uri = reportedURIOverride ?: playingURI
         val durationReady = !hideDuration &&
             (durationDelayMs == 0L || System.currentTimeMillis() - playStartedAt >= durationDelayMs)
         return PlaybackObservation(

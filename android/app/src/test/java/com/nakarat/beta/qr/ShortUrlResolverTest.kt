@@ -35,7 +35,7 @@ class ShortUrlResolverTest {
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        val resolver = ShortUrlResolver(client)
+        val resolver = ShortUrlResolver(client, extraAllowedHosts = setOf(server.hostName))
         assertEquals(trackId, resolver.resolveToTrackId(server.url("/Ab12").toString()))
     }
 
@@ -51,7 +51,22 @@ class ShortUrlResolverTest {
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        val resolver = ShortUrlResolver(client)
+        val resolver = ShortUrlResolver(client, extraAllowedHosts = setOf(server.hostName))
         assertNull(resolver.resolveToTrackId(server.url("/missing").toString()))
+    }
+
+    @Test
+    fun rejectsRedirectToForeignHost() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "https://evil.example/landing"),
+        )
+        val client = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val resolver = ShortUrlResolver(client, extraAllowedHosts = setOf(server.hostName))
+        assertNull(resolver.resolveToTrackId(server.url("/Ab12").toString()))
     }
 }

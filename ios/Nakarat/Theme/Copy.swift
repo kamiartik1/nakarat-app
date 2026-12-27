@@ -73,6 +73,8 @@ struct Copy {
     let spotifyMissing: String
     let playbackFailed: String
     let needSpotify: String
+    let notAllowlisted: String
+    let installSpotify: String
 
     static func of(_ language: AppLanguage) -> Copy {
         language == .en ? .english : .turkish
@@ -145,7 +147,9 @@ struct Copy {
         cameraDenied: "Kamera izni gerekli. Ayarlardan kamerayı açıp tekrar dene.",
         spotifyMissing: "Bu iPhone'da Spotify uygulaması yok. App Store'dan yükleyip tekrar dene.",
         playbackFailed: "Şarkı başlatılamadı. Kartı yeniden tara.",
-        needSpotify: "Şarkıyı çalmak için Spotify'a bağlan."
+        needSpotify: "Şarkıyı çalmak için Spotify'a bağlan.",
+        notAllowlisted: "Bu Spotify hesabı henüz Nakarat beta listesinde değil.",
+        installSpotify: "App Store'dan Yükle"
     )
 
     static let english = Copy(
@@ -215,6 +219,8 @@ struct Copy {
         cameraDenied: "Camera permission is needed. Enable it in Settings and try again.",
         spotifyMissing: "The Spotify app is not installed on this iPhone. Install it from the App Store and try again.",
         playbackFailed: "The song could not start. Scan the card again.",
-        needSpotify: "Connect Spotify to play songs."
+        needSpotify: "Connect Spotify to play songs.",
+        notAllowlisted: "This Spotify account is not on the Nakarat beta list yet.",
+        installSpotify: "Install from the App Store"
     )
 }

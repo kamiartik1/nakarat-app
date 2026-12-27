@@ -53,6 +53,11 @@ final class SpotifyRemote: ObservableObject {
     /// Track URI observed immediately before the current play call. Used to accept a relinked URI.
     private var trackURIBeforePlay: String?
     private var sawPlayingState = false
+    /// First relinked URI accepted in this play epoch. Later skips are ignored.
+    private var acceptedRelinkURI: String?
+    private var settleUntil = Date.distantPast
+    @Published private(set) var lastAuthFailure: SpotifyAuthFailure?
+    @Published private(set) var lastAuthErrorDetail: String?
 
     init(
         transport: SpotifyTransport? = nil,
@@ -91,7 +96,6 @@ final class SpotifyRemote: ObservableObject {
         }
         transport.onConnectFailed = { [weak self] in
             Task { @MainActor in
-                PlaybackDiagnostics.shared.record("connect failed")
                 self?.handleConnectFailed()
             }
         }
@@ -122,7 +126,8 @@ final class SpotifyRemote: ObservableObject {
         return PlaybackReconciler.playbackStarted(
             requestedURI: requestedTrackURI,
             observation: lastObservation,
-            trackURIBeforePlay: trackURIBeforePlay
+            trackURIBeforePlay: trackURIBeforePlay,
+            acceptedRelinkURI: acceptedRelinkURI
         )
     }
 
@@ -145,6 +150,8 @@ final class SpotifyRemote: ObservableObject {
             return
         }
         if transport.authorizationFailed(from: url) {
+            let detail = Self.authErrorDetail(from: url)
+            recordAuthFailure(detail)
             authorizeInFlight = false
             advance(.wakeRejected)
             return
@@ -153,7 +160,20 @@ final class SpotifyRemote: ObservableObject {
     }
 
     func authorizeForConnect() {
+        lastAuthFailure = nil
+        lastAuthErrorDetail = nil
+        if !Self.isSpotifyInstalled() {
+            recordAuthFailure("spotify_not_installed")
+            return
+        }
         sessionManager?.initiateSession(with: [.appRemoteControl], options: .clientOnly, campaign: nil)
+    }
+
+    func cancelPlayWork() {
+        playEpoch += 1
+        playInFlight = false
+        authorizeInFlight = false
+        pendingTrackURI = nil
     }
 
     func disconnectUser() {
@@ -207,6 +227,8 @@ final class SpotifyRemote: ObservableObject {
         lastObservation = nil
         sawPlayingState = false
         trackURIBeforePlay = nil
+        acceptedRelinkURI = nil
+        settleUntil = Date().addingTimeInterval(timing.settleSeconds)
         snapshot = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: 0)
         PlaybackDiagnostics.shared.record("play requested \(uri)")
         defer {
@@ -255,7 +277,7 @@ final class SpotifyRemote: ObservableObject {
         guard epoch == playEpoch else { return }
         confirmedEpoch = epoch
         advance(.requestedTrackPlaying)
-        if !expectPaused {
+        if !expectPaused && (Date() < settleUntil || snapshot.isPlaying || !sawPlayingState) {
             snapshot.isPlaying = true
         }
     }
@@ -458,7 +480,7 @@ final class SpotifyRemote: ObservableObject {
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
             if callback.isCancelled { break }
         }
-        let error = await callback.value
+        let error = await waitForPlayCallback(callback, timeoutSeconds: timing.playCallbackTimeoutSeconds)
         if let error {
             PlaybackDiagnostics.shared.record("playUri callback error \(error.localizedDescription)")
         } else {
@@ -567,7 +589,8 @@ final class SpotifyRemote: ObservableObject {
         sawPlayingState || PlaybackReconciler.playbackStarted(
             requestedURI: uri,
             observation: lastObservation,
-            trackURIBeforePlay: trackURIBeforePlay
+            trackURIBeforePlay: trackURIBeforePlay,
+            acceptedRelinkURI: acceptedRelinkURI
         )
     }
 
@@ -584,6 +607,15 @@ final class SpotifyRemote: ObservableObject {
 
     private func handleConnectFailed() {
         isConnected = false
+        if let detail = (transport as? SpotifyAppRemoteTransport)?.lastConnectError, !detail.isEmpty {
+            PlaybackDiagnostics.shared.record("connect failed \(detail)")
+            if lastAuthFailure == nil {
+                lastAuthFailure = SpotifyAuthErrorMapper.classify(detail)
+                lastAuthErrorDetail = detail
+            }
+        } else {
+            PlaybackDiagnostics.shared.record("connect failed")
+        }
         // Do not fail waiters immediately. A killed Spotify fails connect, and the scan then wakes it.
         // Retry a couple of times in case the failure was transient and Spotify is actually running.
         if hasAccessToken, connectRetries < 2, !connectWaiters.isEmpty, !authorizeInFlight {
@@ -603,20 +635,46 @@ final class SpotifyRemote: ObservableObject {
         PlaybackDiagnostics.shared.record(
             "playerState uri=\(observation.trackURI) paused=\(observation.isPaused) pos=\(observation.positionMs) dur=\(observation.durationMs)"
         )
-        // Duration and position come from the current player state even when Spotify relinks the URI.
-        let started = requestedTrackURI.map {
-            PlaybackReconciler.playbackStarted(
-                requestedURI: $0,
-                observation: observation,
-                trackURIBeforePlay: trackURIBeforePlay
-            )
-        } ?? false
+        guard let requested = requestedTrackURI else {
+            lastObservation = observation
+            return
+        }
+        let accepted = PlaybackReconciler.isAcceptedTrack(
+            requestedURI: requested,
+            observation: observation,
+            trackURIBeforePlay: trackURIBeforePlay,
+            acceptedRelinkURI: acceptedRelinkURI,
+            alreadyConfirmed: sawPlayingState
+        )
+        if !accepted {
+            if !sawPlayingState {
+                lastObservation = observation
+            }
+            return
+        }
+        let started = PlaybackReconciler.playbackStarted(
+            requestedURI: requested,
+            observation: observation,
+            trackURIBeforePlay: trackURIBeforePlay,
+            acceptedRelinkURI: acceptedRelinkURI
+        )
         if started {
             sawPlayingState = true
             commandSettled = true
+            if PlaybackReconciler.confirm(requestedURI: requested, observation: observation) == .differentTrack {
+                acceptedRelinkURI = observation.trackURI
+            }
         }
         lastObservation = observation
-        let pausedForUI = expectPaused
+        let inSettle = Date() < settleUntil
+        let pausedForUI: Bool
+        if expectPaused {
+            pausedForUI = true
+        } else if inSettle && observation.isPaused {
+            pausedForUI = false
+        } else {
+            pausedForUI = observation.isPaused
+        }
         let duration = observation.durationMs > 0 ? observation.durationMs : snapshot.durationMs
         let position = observation.positionMs > 0 || observation.durationMs > 0 ? observation.positionMs : snapshot.progressMs
         snapshot = HiddenPlayerLogic.snapshot(
@@ -627,6 +685,43 @@ final class SpotifyRemote: ObservableObject {
         if started, playInFlight, !expectPaused {
             markConfirmed(playEpoch)
         }
+    }
+
+    private func waitForPlayCallback(_ callback: Task<Error?, Never>, timeoutSeconds: Double) async -> Error? {
+        await withTaskGroup(of: Error?.self) { group in
+            group.addTask { await callback.value }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                return SpotifyRemoteError.playFailed
+            }
+            let first = await group.next() ?? SpotifyRemoteError.playFailed
+            group.cancelAll()
+            return first
+        }
+    }
+
+    fileprivate func recordAuthFailure(_ detail: String?) {
+        let raw = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (raw?.isEmpty == false) ? raw! : "unknown"
+        PlaybackDiagnostics.shared.record("auth error \(text)")
+        lastAuthErrorDetail = text
+        lastAuthFailure = SpotifyAuthErrorMapper.classify(text, spotifyInstalled: Self.isSpotifyInstalled())
+    }
+
+    private static func authErrorDetail(from url: URL) -> String {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let description = items.first(where: { $0.name == "error_description" })?.value, !description.isEmpty {
+            return description
+        }
+        if let error = items.first(where: { $0.name == "error" })?.value, !error.isEmpty {
+            return error
+        }
+        return url.absoluteString
+    }
+
+    private static func isSpotifyInstalled() -> Bool {
+        guard let url = URL(string: "spotify:") else { return false }
+        return UIApplication.shared.canOpenURL(url)
     }
 
     private func advance(_ event: PlaybackEvent) {
@@ -646,6 +741,7 @@ private final class SessionDelegate: NSObject, SPTSessionManagerDelegate {
 
     func sessionManager(manager: SPTSessionManager, didFailWith error: Error) {
         Task { @MainActor in
+            self.owner?.recordAuthFailure(error.localizedDescription)
             self.owner?.refreshAuthorizationFlag()
         }
     }

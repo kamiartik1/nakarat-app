@@ -31,6 +31,9 @@ interface SpotifyTransport {
     fun subscribeToPlayerState()
     fun accessToken(fromUri: String): String?
     fun authorizationFailed(fromUri: String): Boolean
+
+    /** Brings Nakarat back after Spotify has been woken. Tests can ignore this. */
+    fun returnToForeground() {}
 }
 
 enum class SpotifyRemoteError {

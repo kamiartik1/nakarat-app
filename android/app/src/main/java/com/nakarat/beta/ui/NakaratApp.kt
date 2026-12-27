@@ -156,7 +156,9 @@ fun NakaratApp(
                     connected = settings.isSpotifyConnected,
                     authInProgress = session.authInProgress,
                     authError = session.authError,
+                    authFailure = session.authFailure,
                     onConnect = onConnectSpotify,
+                    onInstallSpotify = { viewModel.openSpotifyStore() },
                     onDemo = {
                         viewModel.setDemoMode(true)
                         nav.navigate(Routes.GameMode)
@@ -437,7 +439,9 @@ private fun SpotifyConnectScreen(
     connected: Boolean,
     authInProgress: Boolean,
     authError: Boolean,
+    authFailure: com.nakarat.beta.spotify.SpotifyAuthFailure,
     onConnect: () -> Unit,
+    onInstallSpotify: () -> Unit,
     onDemo: () -> Unit,
     onContinueConnected: () -> Unit,
 ) {
@@ -474,7 +478,11 @@ private fun SpotifyConnectScreen(
             SecondaryButton(copy.noSubscription, onDemo)
             if (authError) {
                 Spacer(Modifier.height(12.dp))
-                Text(copy.authFailed, color = NakaratCrimson, fontFamily = Poppins)
+                Text(authMessage(copy, authFailure), color = NakaratCrimson, fontFamily = Poppins)
+                if (authFailure == com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING) {
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(copy.installSpotify, onInstallSpotify)
+                }
             }
         }
     }
@@ -735,7 +743,11 @@ private fun SettingsScreen(
             }
             if (session.authError) {
                 Spacer(Modifier.height(12.dp))
-                Text(copy.authFailed, color = NakaratCrimson, fontFamily = Poppins)
+                Text(authMessage(copy, session.authFailure), color = NakaratCrimson, fontFamily = Poppins)
+                if (session.authFailure == com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING) {
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(copy.installSpotify, onClick = { viewModel.openSpotifyStore() })
+                }
             }
         }
     }
@@ -762,5 +774,15 @@ fun ErrorDialog(error: ScanError?, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text(copy.ok) } },
         containerColor = CardSurface,
     )
+}
+
+private fun authMessage(
+    copy: NakaratCopy,
+    failure: com.nakarat.beta.spotify.SpotifyAuthFailure,
+): String = when (failure) {
+    com.nakarat.beta.spotify.SpotifyAuthFailure.NOT_ALLOWLISTED -> copy.notAllowlisted
+    com.nakarat.beta.spotify.SpotifyAuthFailure.PREMIUM_REQUIRED -> copy.premiumRequired
+    com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING -> copy.spotifyMissing
+    com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC -> copy.authFailed
 }
 

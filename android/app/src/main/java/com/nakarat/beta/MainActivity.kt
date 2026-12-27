@@ -36,11 +36,6 @@ class MainActivity : ComponentActivity() {
         viewModel.appBecameActive()
     }
 
-    override fun onPause() {
-        viewModel.appWentBackground()
-        super.onPause()
-    }
-
     @Deprecated("Spotify Auth still delivers the login result through onActivityResult.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)

@@ -12,6 +12,10 @@ struct PlaybackTiming: Equatable {
     /// How long to keep reading player state after playback starts, until duration arrives.
     var statePollSeconds: Double = 6.0
     var pollNanoseconds: UInt64 = 200_000_000
+    /// App Remote play callback timeout. After this, confirm from player state.
+    var playCallbackTimeoutSeconds: Double = 4.0
+    /// Ignore paused samples only inside this window after play.
+    var settleSeconds: Double = 1.5
 
     static let production = PlaybackTiming()
 
@@ -22,6 +26,8 @@ struct PlaybackTiming: Equatable {
         confirmSeconds: 0.5,
         failureWindowSeconds: 1.2,
         statePollSeconds: 0.6,
-        pollNanoseconds: 20_000_000
+        pollNanoseconds: 20_000_000,
+        playCallbackTimeoutSeconds: 0.8,
+        settleSeconds: 0.4
     )
 }

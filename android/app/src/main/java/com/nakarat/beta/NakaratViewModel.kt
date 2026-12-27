@@ -54,6 +54,7 @@ data class SessionUiState(
     val scanError: ScanError? = null,
     val authInProgress: Boolean = false,
     val authError: Boolean = false,
+    val authFailure: com.nakarat.beta.spotify.SpotifyAuthFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC,
     val player: PlayerUiState = PlayerUiState(),
     val showNoDevice: Boolean = false,
     val authCompletedTick: Int = 0,
@@ -131,6 +132,9 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+        NakaratApplication.foregroundListener = { foreground ->
+            if (foreground) appBecameActive() else appWentBackground()
+        }
         viewModelScope.launch {
             spotify.isAuthorized.collect { authorized ->
                 if (authorized && !_session.value.authInProgress) {
@@ -165,10 +169,15 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearAuthError() {
-        _session.update { it.copy(authError = false) }
+        _session.update { it.copy(authError = false, authFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC) }
     }
 
     fun startSpotifyAuthorization(activity: Activity) {
+        val installed = com.spotify.android.appremote.api.SpotifyAppRemote.isSpotifyInstalled(activity)
+        if (!installed) {
+            recordAuthFailure("spotify_not_installed", installed = false)
+            return
+        }
         _session.update { it.copy(authInProgress = true, authError = false) }
         val request = AuthorizationRequest.Builder(
             SpotifyConfig.CLIENT_ID,
@@ -187,13 +196,13 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             AuthorizationResponse.Type.TOKEN -> {
                 val token = response.accessToken
                 if (token.isNullOrBlank()) {
-                    _session.update { it.copy(authInProgress = false, authError = true) }
+                    recordAuthFailure(response.error ?: "empty_token")
                     return
                 }
                 viewModelScope.launch { finishAuthorization(token) }
             }
             AuthorizationResponse.Type.ERROR -> {
-                _session.update { it.copy(authInProgress = false, authError = true) }
+                recordAuthFailure(response.error)
             }
             else -> {
                 _session.update { it.copy(authInProgress = false) }
@@ -205,13 +214,21 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         if (uri == null) return
         if (uri.scheme != "nakarat" || uri.host != "callback") return
         spotify.handleOpenURI(uri.toString())
+        val response = runCatching { AuthorizationResponse.fromUri(uri) }.getOrNull()
+        if (response?.type == AuthorizationResponse.Type.TOKEN && !response.accessToken.isNullOrBlank()) {
+            viewModelScope.launch { finishAuthorization(response.accessToken) }
+            return
+        }
         val token = transport.accessToken(uri.toString())
         if (!token.isNullOrBlank()) {
             viewModelScope.launch { finishAuthorization(token) }
             return
         }
-        if (transport.authorizationFailed(uri.toString())) {
-            _session.update { it.copy(authInProgress = false, authError = true) }
+        if (response?.type == AuthorizationResponse.Type.ERROR || transport.authorizationFailed(uri.toString())) {
+            val detail = response?.error
+                ?: uri.getQueryParameter("error")
+                ?: uri.fragment
+            recordAuthFailure(detail)
         }
     }
 
@@ -247,6 +264,7 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 authInProgress = false,
                 authError = false,
+                authFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC,
                 authCompletedTick = it.authCompletedTick + 1,
             )
         }
@@ -294,7 +312,11 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 _session.update {
                     it.copy(
                         resolvingScan = false,
-                        scanError = if (confirmed) null else scanController.error,
+                        scanError = if (scanController.screen == ScanScreen.PLAYER || confirmed) {
+                            null
+                        } else {
+                            scanController.error
+                        },
                         player = if (scanController.screen == ScanScreen.PLAYER) {
                             it.player.copy(
                                 isPlaying = scanController.player.isPlaying || confirmed,
@@ -505,6 +527,31 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             if (_session.value.player.isPlaying) {
                 togglePlayPause()
             }
+        }
+    }
+
+    fun openSpotifyStore() {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.spotify.music")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val web = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=com.spotify.music"),
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val app = getApplication<Application>()
+        runCatching { app.startActivity(market) }.onFailure { runCatching { app.startActivity(web) } }
+    }
+
+    private fun recordAuthFailure(raw: String?, installed: Boolean = true) {
+        val detail = raw?.trim().orEmpty().ifBlank { "unknown" }
+        PlaybackDiagnostics.record("auth error $detail")
+        val failure = com.nakarat.beta.spotify.SpotifyAuthErrorMapper.classify(detail, installed)
+        _session.update {
+            it.copy(
+                authInProgress = false,
+                authError = true,
+                authFailure = failure,
+            )
         }
     }
 

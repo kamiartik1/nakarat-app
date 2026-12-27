@@ -33,7 +33,7 @@ object PlaybackReconciler {
             val id = value.substring(index + marker.length).substringBefore('?')
             return id.ifBlank { null }
         }
-        return if (value.matches(Regex("^[A-Za-z0-9]{16,32}$"))) value else null
+        return if (value.matches(Regex("^[A-Za-z0-9]{22}$"))) value else null
     }
 
     fun confirm(requestedURI: String, observation: PlaybackObservation?): PlaybackConfirmation {
@@ -49,18 +49,47 @@ object PlaybackReconciler {
 
     /**
      * Playback counts as started when Spotify is not paused and the current track is the
-     * scanned URI, a relinked URI, or any track that changed after our play call.
-     * A URI mismatch alone is never a failure. The previous track still playing is not success.
+     * scanned URI, or the first new track that started after our play call (a relink).
+     * A later skip or autoplay URI is not accepted. The previous track still playing is not success.
      */
     fun playbackStarted(
         requestedURI: String,
         observation: PlaybackObservation?,
         trackURIBeforePlay: String?,
+        acceptedRelinkURI: String? = null,
     ): Boolean {
         if (observation == null || observation.isPaused) return false
         if (confirm(requestedURI, observation) == PlaybackConfirmation.REQUESTED_TRACK_PLAYING) return true
         val observed = observation.trackURI.trim()
         if (observed.isEmpty()) return false
+        val accepted = acceptedRelinkURI?.trim().orEmpty()
+        if (accepted.isNotEmpty()) {
+            return trackID(observed) == trackID(accepted) || observed == accepted
+        }
+        val before = trackURIBeforePlay?.trim().orEmpty()
+        if (before.isEmpty()) return true
+        return observed != before && trackID(observed) != trackID(before)
+    }
+
+    fun isAcceptedTrack(
+        requestedURI: String,
+        observation: PlaybackObservation,
+        trackURIBeforePlay: String?,
+        acceptedRelinkURI: String?,
+        alreadyConfirmed: Boolean,
+    ): Boolean {
+        val confirmation = confirm(requestedURI, observation)
+        if (confirmation == PlaybackConfirmation.REQUESTED_TRACK_PLAYING ||
+            confirmation == PlaybackConfirmation.REQUESTED_TRACK_PAUSED
+        ) {
+            return true
+        }
+        val observed = observation.trackURI.trim()
+        val accepted = acceptedRelinkURI?.trim().orEmpty()
+        if (accepted.isNotEmpty()) {
+            return trackID(observed) == trackID(accepted) || observed == accepted
+        }
+        if (alreadyConfirmed || observed.isEmpty()) return false
         val before = trackURIBeforePlay?.trim().orEmpty()
         if (before.isEmpty()) return true
         return observed != before && trackID(observed) != trackID(before)

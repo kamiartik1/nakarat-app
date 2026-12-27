@@ -26,6 +26,7 @@
 		764B1D27ACBD893C56DED569 /* PlaybackTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 563A542E0EF3CBDFF3FA20BA /* PlaybackTiming.swift */; };
 		77610EC5E7A2F9892ED9D27E /* FakeSpotifyTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7834A68F54F58B6BC8FC3043 /* FakeSpotifyTransport.swift */; };
 		7F32232EB6105E7FB02DB946 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596FED4E31B9F4C06EA697CE /* AppModel.swift */; };
+		800D2E03D96020A58FD0AFBA /* ReviewFixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF533553E753D4207687DE5E /* ReviewFixTests.swift */; };
 		83B9E55FB18D99177B5E0279 /* Poppins-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AE74A477837F1921762FEAF0 /* Poppins-Bold.ttf */; };
 		852E46BAA0435EE3DCD63309 /* SpotifyiOS in Frameworks */ = {isa = PBXBuildFile; productRef = C9E83FABFEFD691AD594D26B /* SpotifyiOS */; };
 		8A050FB57421324C0E9678B5 /* Poppins-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 70DD37D6F84BF5860A490B59 /* Poppins-Medium.ttf */; };
@@ -43,6 +44,7 @@
 		D9D6476830553730D7A0857C /* ColdStartPlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D97CC75F7ACEA57F1A3D29F /* ColdStartPlaybackTests.swift */; };
 		DE87CA6670AD1B1F7D30681A /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8A88A596B5CC526BE7667A4 /* Components.swift */; };
 		E8C0A0C89352F70379ACF879 /* QrTrackParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5BEED854EF7EA292455581 /* QrTrackParser.swift */; };
+		EA08DB114806FC2A36BD767A /* SpotifyAuthErrorMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31842406D97F3E8BD0AB62A7 /* SpotifyAuthErrorMapper.swift */; };
 		F76D8D793DB31CD51C203C6F /* Poppins-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 47D58EE70B07EBF81103DC25 /* Poppins-Light.ttf */; };
 		FC0DCD0062551D5F4AC4C449 /* PlaybackDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CDBBE90CCF3163C0DF6C5B /* PlaybackDiagnostics.swift */; };
 		FCA0EBC7F716BD4CD4CF3EA8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3528BBAC228C1438E2ED1E3C /* PrivacyInfo.xcprivacy */; };
@@ -73,6 +75,7 @@
 		168021E1595B2324A130DE14 /* ScanDebouncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanDebouncer.swift; sourceTree = "<group>"; };
 		2D97CC75F7ACEA57F1A3D29F /* ColdStartPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColdStartPlaybackTests.swift; sourceTree = "<group>"; };
 		2E4BF320132B92E72C35EE76 /* AppModelScanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelScanTests.swift; sourceTree = "<group>"; };
+		31842406D97F3E8BD0AB62A7 /* SpotifyAuthErrorMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyAuthErrorMapper.swift; sourceTree = "<group>"; };
 		32CD6778D10B7127446C626D /* SpotifyRemote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyRemote.swift; sourceTree = "<group>"; };
 		343CB1EEEDE7383993088807 /* ColdStartPlaybackMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColdStartPlaybackMachine.swift; sourceTree = "<group>"; };
 		3528BBAC228C1438E2ED1E3C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -95,6 +98,7 @@
 		99BC8B90604F75AD449F55A6 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		AD1FEF473E906A22CE819036 /* HiddenPlayerLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenPlayerLogic.swift; sourceTree = "<group>"; };
 		AE74A477837F1921762FEAF0 /* Poppins-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-Bold.ttf"; sourceTree = "<group>"; };
+		AF533553E753D4207687DE5E /* ReviewFixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewFixTests.swift; sourceTree = "<group>"; };
 		B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyConfig.swift; sourceTree = "<group>"; };
 		B5878D7304962A0051D69B74 /* Poppins-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Poppins-SemiBold.ttf"; sourceTree = "<group>"; };
 		BACE5BEF5A9A34CB7C9C0490 /* NakaratUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NakaratUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -232,6 +236,7 @@
 				955FE55032039DF5C568F714 /* PlaybackReconcilerTests.swift */,
 				447D185C14805A5A01F52EE4 /* PlaybackScenarioMatrixTests.swift */,
 				D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */,
+				AF533553E753D4207687DE5E /* ReviewFixTests.swift */,
 				52A1D18FFE2EE190294AA554 /* ScanDebouncerTests.swift */,
 			);
 			path = NakaratTests;
@@ -241,6 +246,7 @@
 			isa = PBXGroup;
 			children = (
 				E9CDBBE90CCF3163C0DF6C5B /* PlaybackDiagnostics.swift */,
+				31842406D97F3E8BD0AB62A7 /* SpotifyAuthErrorMapper.swift */,
 				B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */,
 				32CD6778D10B7127446C626D /* SpotifyRemote.swift */,
 				FE8781645E40FEAD15BF4DFA /* SpotifyTransport.swift */,
@@ -406,6 +412,7 @@
 				4067EE28A847C52D6D274580 /* RootView.swift in Sources */,
 				B0C5B77437C1638C97D1C900 /* ScanDebouncer.swift in Sources */,
 				50B3258CA5F674D29AAC79F8 /* ShortUrlResolver.swift in Sources */,
+				EA08DB114806FC2A36BD767A /* SpotifyAuthErrorMapper.swift in Sources */,
 				2AE012376AD3791F2D80CFB9 /* SpotifyConfig.swift in Sources */,
 				8B659D764F4BC0CBFD6D4BB9 /* SpotifyRemote.swift in Sources */,
 				CAC97E32501F7672FFEE8479 /* SpotifyTransport.swift in Sources */,
@@ -425,6 +432,7 @@
 				0E5472C5CC69AC7BC1C0515B /* PlaybackReconcilerTests.swift in Sources */,
 				35C5F86E68F421DAA137FCF0 /* PlaybackScenarioMatrixTests.swift in Sources */,
 				BFC1A36581D120CEFE449C8B /* QrTrackParserTests.swift in Sources */,
+				800D2E03D96020A58FD0AFBA /* ReviewFixTests.swift in Sources */,
 				C20B61945CAA058C7BAE9961 /* ScanDebouncerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -661,7 +669,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -670,7 +678,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.6;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;
@@ -688,7 +696,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -697,7 +705,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.6;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;

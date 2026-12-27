@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import SwiftUI
+import UIKit
 
 enum Screen: Equatable {
     case welcome
@@ -25,6 +26,7 @@ enum UserFacingError: Equatable {
     case needSpotify
     case camera
     case spotifyMissing
+    case notAllowlisted
 
     func message(_ copy: Copy) -> String {
         switch self {
@@ -37,6 +39,7 @@ enum UserFacingError: Equatable {
         case .needSpotify: return copy.needSpotify
         case .camera: return copy.cameraDenied
         case .spotifyMissing: return copy.spotifyMissing
+        case .notAllowlisted: return copy.notAllowlisted
         }
     }
 }
@@ -67,6 +70,7 @@ final class AppModel: ObservableObject {
     private var progressAnchorDate = Date()
     private var progressTask: Task<Void, Never>?
     private var playRequestID = 0
+    private var playTask: Task<Void, Never>?
 
     var copy: Copy { Copy.of(language) }
     var connected: Bool { spotify.isAuthorized || spotify.hasAccessToken }
@@ -118,6 +122,11 @@ final class AppModel: ObservableObject {
             AppPreferences.demoMode = false
             self.screen = .mode
         }.store(in: &cancellables)
+
+        self.spotify.$lastAuthFailure.sink { [weak self] failure in
+            guard let self, let failure, self.screen == .spotify || self.screen == .settings else { return }
+            self.error = Self.mapAuthFailure(failure)
+        }.store(in: &cancellables)
     }
 
     func setLanguage(_ language: AppLanguage) {
@@ -142,6 +151,14 @@ final class AppModel: ObservableObject {
         demoMode = false
         AppPreferences.demoMode = false
         spotify.authorizeForConnect()
+        if let failure = spotify.lastAuthFailure {
+            error = Self.mapAuthFailure(failure)
+        }
+    }
+
+    func openSpotifyStore() {
+        guard let url = URL(string: "https://apps.apple.com/app/spotify-music-and-podcasts/id324684580") else { return }
+        UIApplication.shared.open(url)
     }
 
     func skipSpotify() {
@@ -201,7 +218,10 @@ final class AppModel: ObservableObject {
     func handleScan(_ raw: String) {
         guard screen == .scanner else { return }
         guard debouncer.tryAcquire(raw) else { return }
-        Task { await resolveAndPlay(raw) }
+        playRequestID += 1
+        let requestID = playRequestID
+        playTask?.cancel()
+        playTask = Task { await resolveAndPlay(raw, requestID: requestID) }
     }
 
     func togglePlay() {
@@ -287,10 +307,14 @@ final class AppModel: ObservableObject {
     }
 
     func leavePlayer(to next: Screen) {
+        playRequestID += 1
+        playTask?.cancel()
+        playTask = nil
         previewTask?.cancel()
         demoTask?.cancel()
         progressTask?.cancel()
         previewStartedAt = nil
+        spotify.cancelPlayWork()
         player = .idle
         screen = next
         clearError(reason: next == .scanner ? "scanner opened" : "left player")
@@ -299,7 +323,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func resolveAndPlay(_ raw: String) async {
+    private func resolveAndPlay(_ raw: String, requestID: Int) async {
         resolving = true
         error = nil
         defer { resolving = false }
@@ -313,6 +337,7 @@ final class AppModel: ObservableObject {
             do {
                 trackId = try await resolver.resolveToTrackId(url)
             } catch {
+                guard requestID == playRequestID else { return }
                 self.error = .scan
                 debouncer.release()
                 return
@@ -321,14 +346,14 @@ final class AppModel: ObservableObject {
             trackId = nil
         }
 
+        guard requestID == playRequestID else { return }
         guard let trackId else {
             error = .scan
             debouncer.release()
             return
         }
 
-        playRequestID += 1
-        let requestID = playRequestID
+        guard requestID == playRequestID, screen == .scanner else { return }
         player = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: demoMode ? HiddenPlayerLogic.demoDurationMs : 0)
         screen = .player
 
@@ -344,7 +369,7 @@ final class AppModel: ObservableObject {
 
         do {
             try await spotify.play(trackId: trackId)
-            guard requestID == playRequestID else { return }
+            guard requestID == playRequestID, screen == .player else { return }
             if spotify.snapshot.durationMs > 0 {
                 adoptPlaybackSnapshot(spotify.snapshot)
             } else {
@@ -354,12 +379,12 @@ final class AppModel: ObservableObject {
             error = nil
             armPreviewStop()
         } catch {
-            guard requestID == playRequestID else { return }
+            guard requestID == playRequestID, screen == .player else { return }
             // The play callback can fail after Spotify has already started the card.
             let alreadyConfirmed = spotify.isPlaybackConfirmed
             let confirmedLater = await spotify.confirmRequestedTrackPlaying(trackId)
             if alreadyConfirmed || confirmedLater {
-                guard requestID == playRequestID else { return }
+                guard requestID == playRequestID, screen == .player else { return }
                 adoptPlaybackSnapshot(
                     spotify.snapshot.durationMs > 0
                         ? spotify.snapshot
@@ -370,8 +395,8 @@ final class AppModel: ObservableObject {
                 return
             }
             // A newer scan, or a play that player state already confirmed, must not show this failure.
-            guard requestID == playRequestID, !spotify.isPlaybackConfirmed else {
-                if requestID == playRequestID { self.error = nil }
+            guard requestID == playRequestID, screen == .player, !spotify.isPlaybackConfirmed else {
+                if requestID == playRequestID, screen == .player { self.error = nil }
                 return
             }
             player.isPlaying = false
@@ -458,10 +483,11 @@ final class AppModel: ObservableObject {
         guard gameMode == .preview else { return }
         previewTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(HiddenPlayerLogic.previewLimitMs) * 1_000_000)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.screen == .player else { return }
             if !self.demoMode {
                 await self.spotify.pause(ifSerial: self.spotify.playbackSerial, source: "preview timer")
             }
+            guard self.screen == .player else { return }
             self.player.isPlaying = false
             self.demoTask?.cancel()
         }
@@ -478,5 +504,14 @@ final class AppModel: ObservableObject {
             }
         }
         return .playback
+    }
+
+    private static func mapAuthFailure(_ failure: SpotifyAuthFailure) -> UserFacingError {
+        switch failure {
+        case .notAllowlisted: return .notAllowlisted
+        case .premiumRequired: return .premium
+        case .spotifyMissing: return .spotifyMissing
+        case .generic: return .auth
+        }
     }
 }

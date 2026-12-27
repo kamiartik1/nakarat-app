@@ -129,4 +129,34 @@ final class PlaybackReconcilerTests: XCTestCase {
         XCTAssertEqual(PlaybackReconciler.trackID(from: "4cOdK2wGLETKBW3PvgPWqT"), "4cOdK2wGLETKBW3PvgPWqT")
         XCTAssertNil(PlaybackReconciler.trackID(from: "spotify:album:123"))
     }
+
+    func testSkipAfterAcceptedRelinkIsNotTreatedAsStarted() {
+        let relink = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        let skip = PlaybackObservation(
+            trackURI: "spotify:track:11dFghVXANMlKmJXsNCbNl",
+            isPaused: false,
+            positionMs: 2000,
+            durationMs: 180000
+        )
+        XCTAssertTrue(
+            PlaybackReconciler.playbackStarted(
+                requestedURI: requested,
+                observation: PlaybackObservation(
+                    trackURI: relink,
+                    isPaused: false,
+                    positionMs: 800,
+                    durationMs: 208000
+                ),
+                trackURIBeforePlay: "spotify:track:11dFghVXANMlKmJXsNCbNl"
+            )
+        )
+        XCTAssertFalse(
+            PlaybackReconciler.playbackStarted(
+                requestedURI: requested,
+                observation: skip,
+                trackURIBeforePlay: "spotify:track:11dFghVXANMlKmJXsNCbNl",
+                acceptedRelinkURI: relink
+            )
+        )
+    }
 }

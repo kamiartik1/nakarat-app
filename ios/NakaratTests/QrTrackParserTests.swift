@@ -35,6 +35,17 @@ final class QrTrackParserTests: XCTestCase {
         XCTAssertEqual(QrTrackParser.parsePayload("https://example.com/x"), .unknown(raw: "https://example.com/x"))
     }
 
+    func testRejectsEmbeddedAndShortIDs() {
+        XCTAssertNil(QrTrackParser.parseTrackId("see spotify:track:\(trackId) please"))
+        XCTAssertNil(QrTrackParser.parseTrackId("https://evil.example/redirect?u=https://open.spotify.com/track/\(trackId)"))
+        XCTAssertNil(QrTrackParser.parseTrackId("track01xxxxxxxxxxxx"))
+        XCTAssertNil(QrTrackParser.parseTrackId("spotify:track:track01xxxxxxxxxxxx"))
+        XCTAssertNil(QrTrackParser.parseTrackId("https://open.spotify.com/track/track01xxxxxxxxxxxx"))
+        XCTAssertFalse(QrTrackParser.isAllowedRedirect("https://evil.example/track/\(trackId)"))
+        XCTAssertTrue(QrTrackParser.isAllowedRedirect("https://open.spotify.com/track/\(trackId)"))
+        XCTAssertTrue(QrTrackParser.isAllowedRedirect("https://nakarat.s.gy/Ab12"))
+    }
+
     func testClassifiesShortLinks() {
         XCTAssertEqual(
             QrTrackParser.parsePayload("https://nakarat.s.gy/Ab12_x"),

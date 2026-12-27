@@ -29,6 +29,7 @@ protocol SpotifyTransport: AnyObject {
 /// Live Spotify iOS SDK transport.
 final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     private let appRemote: SPTAppRemote
+    private(set) var lastConnectError: String?
 
     var onConnected: (() -> Void)?
     var onConnectFailed: (() -> Void)?
@@ -71,8 +72,14 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
             return SpotifyRemoteError.notConnected
         }
         return await withCheckedContinuation { continuation in
+            let box = TransportResumeBox()
             playerAPI.play(uri) { _, error in
+                guard box.claim() else { return }
                 continuation.resume(returning: error)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                guard box.claim() else { return }
+                continuation.resume(returning: SpotifyRemoteError.playFailed)
             }
         }
     }
@@ -189,6 +196,7 @@ extension SpotifyAppRemoteTransport: SPTAppRemoteDelegate {
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+        lastConnectError = error?.localizedDescription
         onConnectFailed?()
     }
 
@@ -204,10 +212,13 @@ extension SpotifyAppRemoteTransport: SPTAppRemotePlayerStateDelegate {
     }
 }
 
-private final class TransportResumeBox: @unchecked Sendable {
+final class TransportResumeBox: @unchecked Sendable {
+    private let lock = NSLock()
     private var resumed = false
 
     func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         if resumed { return false }
         resumed = true
         return true
