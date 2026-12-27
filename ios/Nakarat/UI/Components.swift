@@ -128,12 +128,14 @@ struct PrimaryButton: View {
 struct SecondaryButton: View {
     let title: String
     var trailing: String? = nil
+    var accessibilityID: String? = nil
+    var uppercase: Bool = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Text(title.uppercased())
+                Text(uppercase ? title.uppercased() : title)
                     .font(Poppins.bold(14))
                     .tracking(1.0)
                 if let trailing {
@@ -153,6 +155,7 @@ struct SecondaryButton: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(accessibilityID ?? title)
     }
 }
 

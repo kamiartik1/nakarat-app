@@ -56,6 +56,9 @@ final class AppModel: ObservableObject {
     @Published var torchOn = false
     @Published var privacyOpen = false
     @Published var diagnosticsOpen = false
+    @Published var rulesBrowserPresented = false
+    @Published var lastOpenedRulesURL: URL?
+    private(set) var rulesBrowseActive = false
     @Published var player = HiddenPlaybackSnapshot.idle
     @Published var cameraDenied = false
 
@@ -180,12 +183,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func openDetailedRules() {
+        lastOpenedRulesURL = DetailedRules.url
+        rulesBrowseActive = true
+        spotify.holdConnectionForRules(true)
+        if UITestLaunch.isEnabled { return }
+        rulesBrowserPresented = true
+    }
+
+    func rulesBrowserDismissed() {
+        rulesBrowserPresented = false
+        rulesBrowseActive = false
+        spotify.holdConnectionForRules(false)
+        if screen == .player {
+            resyncHiddenPlayer()
+        }
+    }
+
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
             spotify.appBecameActive()
             resyncHiddenPlayer()
         case .background:
+            if rulesBrowseActive { return }
             spotify.appWentBackground()
             progressTask?.cancel()
         default:

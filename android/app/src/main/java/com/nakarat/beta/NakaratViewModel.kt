@@ -144,6 +144,10 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    var rulesBrowseActive = false
+        private set
+    var lastOpenedRulesURL: String? = null
+        private set
     private var currentTrackId: String? = null
     private var progressJob: Job? = null
     private var previewJob: Job? = null
@@ -247,7 +251,21 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun openDetailedRules(context: Context) {
+        rulesBrowseActive = true
+        lastOpenedRulesURL = com.nakarat.beta.rules.DetailedRules.URL
+        spotify.holdConnectionForRules(true)
+        com.nakarat.beta.rules.DetailedRules.open(context)
+    }
+
+    fun rulesBrowserReturned() {
+        if (!rulesBrowseActive) return
+        rulesBrowseActive = false
+        spotify.holdConnectionForRules(false)
+    }
+
     fun appWentBackground() {
+        if (rulesBrowseActive) return
         spotify.appWentBackground()
     }
 

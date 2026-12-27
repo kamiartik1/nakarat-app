@@ -41,6 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +151,7 @@ fun NakaratApp(
                         if (settings.onboardingComplete) nav.popBackStack()
                         else nav.navigate(Routes.Spotify)
                     },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Spotify) {
@@ -184,6 +187,7 @@ fun NakaratApp(
                     onRules = { nav.navigate(Routes.Rules) },
                     onSettings = { nav.navigate(Routes.Settings) },
                     onDiagnostics = { diagnosticsOpen = true },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Scanner) {
@@ -217,6 +221,7 @@ fun NakaratApp(
                         }
                     },
                     onDiagnostics = { diagnosticsOpen = true },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Settings) {
@@ -225,6 +230,7 @@ fun NakaratApp(
                     onBack = { nav.popBackStack() },
                     onConnectSpotify = onConnectSpotify,
                     onGameMode = { nav.navigate(Routes.GameMode) },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
         }
@@ -382,8 +388,13 @@ private fun FirstTimeScreen(onRules: () -> Unit, onContinue: () -> Unit) {
 }
 
 @Composable
-private fun RulesScreen(onBack: () -> Unit, onContinue: () -> Unit) {
+private fun RulesScreen(
+    onBack: () -> Unit,
+    onContinue: () -> Unit,
+    onReadFullRules: (android.content.Context) -> Unit,
+) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -410,6 +421,12 @@ private fun RulesScreen(onBack: () -> Unit, onContinue: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             RuleCard("3", copy.stepPlaceTitle, copy.stepPlaceBody)
             Spacer(Modifier.height(28.dp))
+            SecondaryButton(
+                copy.readFullRules,
+                { onReadFullRules(context) },
+                Modifier.testTag("rules-full"),
+            )
+            Spacer(Modifier.height(12.dp))
             PrimaryButton(copy.continueCta, onContinue, trailing = "→")
         }
     }
@@ -593,8 +610,10 @@ private fun HomeScreen(
     onRules: () -> Unit,
     onSettings: () -> Unit,
     onDiagnostics: () -> Unit,
+    onReadFullRules: (android.content.Context) -> Unit,
 ) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -612,6 +631,18 @@ private fun HomeScreen(
             BrandIcon(size = 240.dp)
             Spacer(Modifier.weight(1f))
             PrimaryButton(copy.playNow, onPlay)
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, SecondaryText.copy(alpha = 0.7f), CircleShape)
+                    .clickable { onReadFullRules(context) }
+                    .testTag("home-rules-link"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("?", color = SecondaryText, fontFamily = Poppins, fontSize = 15.sp)
+            }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton(copy.rulesAndMore, onRules, Modifier.weight(1f))
@@ -643,8 +674,10 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     onConnectSpotify: () -> Unit,
     onGameMode: () -> Unit,
+    onReadFullRules: (android.content.Context) -> Unit,
 ) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
 
@@ -731,6 +764,24 @@ private fun SettingsScreen(
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            CardSurfaceBox(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onReadFullRules(context) }
+                    .testTag("settings-full-rules"),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        copy.fullRules,
+                        color = PrimaryText,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("↗", color = SecondaryText, fontSize = 18.sp)
                 }
             }
             Spacer(Modifier.height(14.dp))

@@ -40,6 +40,7 @@ final class SpotifyRemote: ObservableObject {
     private var lastObservation: PlaybackObservation?
     private var authorizeInFlight = false
     private var playInFlight = false
+    private var rulesBrowseActive = false
     private var connectRetries = 0
     /// Bumped for every scan. Late wake, connect, and play callbacks from an older scan are ignored.
     private var playEpoch = 0
@@ -202,9 +203,14 @@ final class SpotifyRemote: ObservableObject {
         Task { await self.finishWakeIfNeeded() }
     }
 
+    func holdConnectionForRules(_ hold: Bool) {
+        rulesBrowseActive = hold
+    }
+
     func appWentBackground() {
-        // Keep the socket while a scan is waking Spotify or confirming playback.
-        if authorizeInFlight || playInFlight { return }
+        // Keep the socket while a scan is waking Spotify, confirming playback,
+        // or the detailed-rules browser is covering the app.
+        if authorizeInFlight || playInFlight || rulesBrowseActive { return }
         if transport.isConnected {
             transport.disconnect()
         }

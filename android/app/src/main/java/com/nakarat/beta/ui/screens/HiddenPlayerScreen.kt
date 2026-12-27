@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nakarat.beta.NakaratViewModel
@@ -61,8 +63,10 @@ fun HiddenPlayerScreen(
     onClose: () -> Unit,
     onScanNext: () -> Unit,
     onDiagnostics: () -> Unit = {},
+    onReadFullRules: (android.content.Context) -> Unit = {},
 ) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -84,9 +88,18 @@ fun HiddenPlayerScreen(
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
-                        .size(44.dp)
-                        .combinedClickable(onClick = {}, onLongClick = onDiagnostics),
-                )
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, SecondaryText.copy(alpha = 0.55f), CircleShape)
+                        .combinedClickable(
+                            onClick = { onReadFullRules(context) },
+                            onLongClick = onDiagnostics,
+                        )
+                        .testTag("player-rules"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("?", color = SecondaryText, fontFamily = Poppins, fontSize = 15.sp)
+                }
             }
             Spacer(Modifier.weight(1f))
             VinylRecord(size = 292.dp, spinning = player.isPlaying, goldRings = true) {

@@ -76,6 +76,50 @@ final class PlayerFlowUITests: XCTestCase {
         XCTAssertEqual(duration.label, "3:28")
     }
 
+    func testDetailedRulesLinksOpenTheURLAndKeepTheScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let rulesURL = "https://nakarat-6317.apps.grok.bot/nasil-oynanir"
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+
+        app.buttons["home-rules-link"].tap()
+        XCTAssertTrue(app.staticTexts["opened-rules-url"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.staticTexts["opened-rules-url"].label, rulesURL)
+        XCTAssertTrue(play.exists)
+
+        app.buttons["Kurallar ve Daha Fazlası"].tap()
+        let fullRules = app.buttons["rules-full"]
+        XCTAssertTrue(fullRules.waitForExistence(timeout: 3))
+        fullRules.tap()
+        XCTAssertEqual(app.staticTexts["opened-rules-url"].label, rulesURL)
+        XCTAssertTrue(fullRules.exists)
+        app.buttons["chevron.left"].firstMatch.tap()
+
+        app.buttons["gearshape"].tap()
+        let settingsRules = app.buttons["settings-full-rules"]
+        XCTAssertTrue(settingsRules.waitForExistence(timeout: 3))
+        settingsRules.tap()
+        XCTAssertEqual(app.staticTexts["opened-rules-url"].label, rulesURL)
+        XCTAssertTrue(settingsRules.exists)
+        app.buttons["chevron.left"].firstMatch.tap()
+
+        play.tap()
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+        let playerRules = app.buttons["player-rules"]
+        XCTAssertTrue(playerRules.waitForExistence(timeout: 6))
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 4))
+        playerRules.tap()
+        XCTAssertEqual(app.staticTexts["opened-rules-url"].label, rulesURL)
+        XCTAssertTrue(playerRules.exists)
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+    }
+
     private static func seconds(_ label: String) -> Int {
         let parts = label.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2 else { return -1 }

@@ -53,6 +53,19 @@ struct RootView: View {
             PrivacySheet()
                 .environmentObject(model)
         }
+        .fullScreenCover(isPresented: $model.rulesBrowserPresented, onDismiss: {
+            model.rulesBrowserDismissed()
+        }) {
+            SafariRulesView(url: DetailedRules.url)
+                .ignoresSafeArea()
+        }
+        .overlay(alignment: .topTrailing) {
+            if UITestLaunch.isEnabled, let url = model.lastOpenedRulesURL {
+                Text(url.absoluteString)
+                    .font(.system(size: 1))
+                    .accessibilityIdentifier("opened-rules-url")
+            }
+        }
     }
 }
 
@@ -206,6 +219,10 @@ struct RulesScreen: View {
                 }
                 .padding(.top, 22)
                 Spacer()
+                SecondaryButton(title: copy.readFullRules, accessibilityID: "rules-full", uppercase: false) {
+                    model.openDetailedRules()
+                }
+                .padding(.bottom, 12)
                 PrimaryButton(title: copy.continueLabel) {
                     model.screen = model.onboarded ? .home : .spotify
                 }
@@ -422,6 +439,19 @@ struct HomeScreen: View {
                 PrimaryButton(title: copy.homePlay, accessibilityID: "home-play") {
                     model.openScanner()
                 }
+                Button {
+                    model.openDetailedRules()
+                } label: {
+                    Text("?")
+                        .font(Poppins.semibold(15))
+                        .foregroundStyle(Brand.muted)
+                        .frame(width: 28, height: 28)
+                        .overlay(Circle().stroke(Brand.muted.opacity(0.7), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copy.homeRulesLink)
+                .accessibilityIdentifier("home-rules-link")
+                .padding(.top, 8)
                 HStack(spacing: 10) {
                     SecondaryButton(title: copy.homeRules) {
                         model.screen = .rules
@@ -528,6 +558,25 @@ struct SettingsScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 24))
                     }
                     .buttonStyle(.plain)
+
+                    Button {
+                        model.openDetailedRules()
+                    } label: {
+                        HStack {
+                            Text(copy.fullRules)
+                                .font(Poppins.medium(16))
+                                .foregroundStyle(Brand.text)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Brand.muted)
+                        }
+                        .padding(18)
+                        .background(Brand.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-full-rules")
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(copy.homeTipsTitle)
@@ -648,6 +697,18 @@ struct PlayerScreen: View {
                             model.leavePlayer(to: .home)
                         }
                         Spacer()
+                        Button {
+                            model.openDetailedRules()
+                        } label: {
+                            Text("?")
+                                .font(Poppins.semibold(15))
+                                .foregroundStyle(Brand.muted)
+                                .frame(width: 32, height: 32)
+                                .overlay(Circle().stroke(Brand.muted.opacity(0.55), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(copy.homeRulesLink)
+                        .accessibilityIdentifier("player-rules")
                     }
                     StatusPill(
                         text: HiddenPlayerLogic.statusLabel(

@@ -22,6 +22,9 @@ struct Copy {
     let firstTimeTitle: String
     let firstTimeLead: String
     let readRules: String
+    let readFullRules: String
+    let homeRulesLink: String
+    let fullRules: String
     let howtoTitle: String
     let howtoLead: String
     let stepScanTitle: String
@@ -97,6 +100,9 @@ struct Copy {
         firstTimeTitle: "NAKARAT'I İLK KEZ Mİ OYNUYORSUN?",
         firstTimeLead: "Önce kurallara göz at, sonra ilk kartını taramaya hazırsın!",
         readRules: "Kuralları Oku",
+        readFullRules: "Detaylı kuralları oku",
+        homeRulesLink: "Kurallar",
+        fullRules: "Detaylı Kurallar",
         howtoTitle: "NASIL OYNANIR",
         howtoLead: "Üç adımda zaman çizelgesine yerleş.",
         stepScanTitle: "Kartı Tara",
@@ -169,6 +175,9 @@ struct Copy {
         firstTimeTitle: "PLAYING NAKARAT FOR THE FIRST TIME?",
         firstTimeLead: "Read the rules first, then you'll be ready to scan your first card!",
         readRules: "Read the Rules",
+        readFullRules: "Read the full rules",
+        homeRulesLink: "Rules",
+        fullRules: "Full Rules",
         howtoTitle: "HOW TO PLAY",
         howtoLead: "Place the card on the timeline in three steps.",
         stepScanTitle: "Scan the Card",

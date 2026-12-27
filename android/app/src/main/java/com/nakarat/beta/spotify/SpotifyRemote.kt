@@ -50,6 +50,7 @@ class SpotifyRemote(
     private var lastObservation: PlaybackObservation? = null
     private var authorizeInFlight = false
     private var playInFlight = false
+    private var rulesBrowseActive = false
     private var connectRetries = 0
     private var storedToken: String? = accessToken?.takeIf { it.isNotBlank() }
     private var playGeneration = 0
@@ -180,8 +181,12 @@ class SpotifyRemote(
         advance(PlaybackEvent.SpotifyReturned)
     }
 
+    fun holdConnectionForRules(hold: Boolean) {
+        rulesBrowseActive = hold
+    }
+
     fun appWentBackground() {
-        if (authorizeInFlight || playInFlight) return
+        if (authorizeInFlight || playInFlight || rulesBrowseActive) return
         if (transport.isConnected) {
             transport.disconnect()
         }
