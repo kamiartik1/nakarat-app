@@ -10,7 +10,7 @@ Scan a card and the song starts on this phone through the Spotify app. The hidde
 2. On the phone, open the APK. If Android asks, allow installs from that source.
 3. Launch **Nakarat**.
 
-The debug APK is signed with the standard Android debug key, which is enough for sideloading. It keeps application id `com.nakarat.beta`, so it updates over an existing Nakarat install.
+The debug APK is signed with the pinned beta debug keystore at `android/keystore/nakarat-beta-debug.keystore`, so every machine produces the same SHA-1. It keeps application id `com.nakarat.beta`, so it updates over an existing Nakarat install.
 
 ## Spotify setup (already filled in)
 
@@ -48,7 +48,9 @@ In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard):
 3. Keep redirect URI `nakarat://callback`.
 4. Under **Android Packages**, add:
    - Package name: `com.nakarat.beta`
-   - SHA-1 fingerprint of the **debug** signing key used by the sideload APK:
+   - SHA-1 fingerprint of the **debug** signing key used by the current sideload APK:
+     `27:E0:57:45:E3:10:2A:9E:14:A3:A5:F9:0F:4B:85:DA:12:0A:BA:7B`
+   - Earlier APKs used this SHA-1, so keep it registered too:
      `AE:99:49:E5:38:AF:C7:C9:BB:1C:35:D9:C0:F1:8C:39:4F:D9:3F:06`
 
 App Remote checks the package name and SHA-1. Without those two values, a scan can fail to connect even when Spotify is installed.
@@ -71,4 +73,4 @@ The hidden player never shows title, artist, album art, or year.
 ./gradlew assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Gradle signs it with `keystore/nakarat-beta-debug.keystore` (store password `android`, alias `androiddebugkey`).
