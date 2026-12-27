@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     @Published var player = HiddenPlaybackSnapshot.idle
     @Published var cameraDenied = false
 
-    let spotify = SpotifyRemote()
+    let spotify: SpotifyRemote
     let debouncer = ScanDebouncer()
     private let resolver: ShortUrlResolving
     private var previewTask: Task<Void, Never>?
@@ -66,8 +66,9 @@ final class AppModel: ObservableObject {
     var copy: Copy { Copy.of(language) }
     var connected: Bool { spotify.isAuthorized || spotify.hasAccessToken }
 
-    init(resolver: ShortUrlResolving = ShortUrlResolver()) {
+    init(resolver: ShortUrlResolving = ShortUrlResolver(), spotify: SpotifyRemote? = nil) {
         self.resolver = resolver
+        self.spotify = spotify ?? SpotifyRemote()
         language = AppPreferences.language
         gameMode = AppPreferences.gameMode
         demoMode = AppPreferences.demoMode
@@ -80,16 +81,19 @@ final class AppModel: ObservableObject {
             screen = AppPreferences.onboarded ? .home : .welcome
         }
 
-        spotify.objectWillChange.sink { [weak self] _ in
+        self.spotify.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &cancellables)
 
-        spotify.$snapshot.sink { [weak self] snapshot in
+        self.spotify.$snapshot.sink { [weak self] snapshot in
             guard let self, !self.demoMode, self.screen == .player else { return }
             self.player = snapshot
+            if snapshot.isPlaying, self.spotify.isPlayingRequestedTrack, self.error == .playback {
+                self.error = nil
+            }
         }.store(in: &cancellables)
 
-        spotify.$isAuthorized.sink { [weak self] authorized in
+        self.spotify.$isAuthorized.sink { [weak self] authorized in
             guard let self, authorized, self.screen == .spotify else { return }
             self.demoMode = false
             AppPreferences.demoMode = false
@@ -289,6 +293,17 @@ final class AppModel: ObservableObject {
             player.isPlaying = true
             armPreviewStop()
         } catch {
+            // The play callback can fail after Spotify has already started the card.
+            if await spotify.confirmRequestedTrackPlaying(trackId) {
+                player = spotify.snapshot.isPlaying ? spotify.snapshot : HiddenPlaybackSnapshot(
+                    isPlaying: true,
+                    progressMs: player.progressMs,
+                    durationMs: player.durationMs
+                )
+                self.error = nil
+                armPreviewStop()
+                return
+            }
             player.isPlaying = false
             self.error = map(error)
         }

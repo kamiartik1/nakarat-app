@@ -1,0 +1,196 @@
+import Foundation
+import SpotifyiOS
+
+/// App Remote and the wake-Spotify call, isolated so tests can drive a fake Spotify.
+protocol SpotifyTransport: AnyObject {
+    var isConnected: Bool { get }
+    var accessToken: String? { get set }
+
+    var onConnected: (() -> Void)? { get set }
+    var onConnectFailed: (() -> Void)? { get set }
+    var onDisconnected: (() -> Void)? { get set }
+    var onPlayerState: ((PlaybackObservation) -> Void)? { get set }
+
+    func connect()
+    func disconnect()
+    /// Wakes Spotify if needed and asks it to play `uri`. Returns false when Spotify is not installed.
+    func authorizeAndPlayURI(_ uri: String) async -> Bool
+    /// Returns a callback error, if the App Remote play call reported one.
+    func play(uri: String) async -> Error?
+    func pause() async
+    func resume() async throws
+    func seekToStart() async throws
+    func fetchPlayerState() async -> PlaybackObservation?
+    func subscribeToPlayerState()
+    func accessToken(from url: URL) -> String?
+    func authorizationFailed(from url: URL) -> Bool
+}
+
+/// Live Spotify iOS SDK transport.
+final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
+    private let appRemote: SPTAppRemote
+
+    var onConnected: (() -> Void)?
+    var onConnectFailed: (() -> Void)?
+    var onDisconnected: (() -> Void)?
+    var onPlayerState: ((PlaybackObservation) -> Void)?
+
+    var isConnected: Bool { appRemote.isConnected }
+
+    var accessToken: String? {
+        get { appRemote.connectionParameters.accessToken }
+        set { appRemote.connectionParameters.accessToken = newValue }
+    }
+
+    init(appRemote: SPTAppRemote) {
+        self.appRemote = appRemote
+        super.init()
+        appRemote.delegate = self
+    }
+
+    func connect() {
+        appRemote.connect()
+    }
+
+    func disconnect() {
+        appRemote.disconnect()
+    }
+
+    func authorizeAndPlayURI(_ uri: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            appRemote.authorizeAndPlayURI(uri) { installed in
+                continuation.resume(returning: installed)
+            }
+        }
+    }
+
+    func play(uri: String) async -> Error? {
+        guard let playerAPI = appRemote.playerAPI else {
+            return SpotifyRemoteError.notConnected
+        }
+        return await withCheckedContinuation { continuation in
+            playerAPI.play(uri) { _, error in
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    func pause() async {
+        guard let playerAPI = appRemote.playerAPI else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            playerAPI.pause { _, _ in
+                continuation.resume()
+            }
+        }
+    }
+
+    func resume() async throws {
+        guard let playerAPI = appRemote.playerAPI else {
+            throw SpotifyRemoteError.notConnected
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            playerAPI.resume { _, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func seekToStart() async throws {
+        guard let playerAPI = appRemote.playerAPI else {
+            throw SpotifyRemoteError.notConnected
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            playerAPI.seek(toPosition: 0) { _, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func fetchPlayerState() async -> PlaybackObservation? {
+        guard appRemote.isConnected, let playerAPI = appRemote.playerAPI else { return nil }
+        return await withCheckedContinuation { continuation in
+            let box = TransportResumeBox()
+            playerAPI.getPlayerState { result, _ in
+                guard box.claim() else { return }
+                continuation.resume(returning: Self.observation(from: result))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                guard box.claim() else { return }
+                continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    func subscribeToPlayerState() {
+        appRemote.playerAPI?.delegate = self
+        appRemote.playerAPI?.subscribe(toPlayerState: { _, _ in })
+    }
+
+    func accessToken(from url: URL) -> String? {
+        let parameters = appRemote.authorizationParameters(from: url)
+        let token = parameters?[SPTAppRemoteAccessTokenKey] as? String
+        guard let token, !token.isEmpty else { return nil }
+        return token
+    }
+
+    func authorizationFailed(from url: URL) -> Bool {
+        let parameters = appRemote.authorizationParameters(from: url)
+        return parameters?[SPTAppRemoteErrorDescriptionKey] != nil
+    }
+
+    private static func observation(from result: Any?) -> PlaybackObservation? {
+        guard let state = result as? SPTAppRemotePlayerState else { return nil }
+        return PlaybackObservation(
+            trackURI: state.track.uri,
+            isPaused: state.isPaused,
+            positionMs: Int(state.playbackPosition),
+            durationMs: Int(state.track.duration)
+        )
+    }
+}
+
+extension SpotifyAppRemoteTransport: SPTAppRemoteDelegate {
+    func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        subscribeToPlayerState()
+        onConnected?()
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+        onConnectFailed?()
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+        onDisconnected?()
+    }
+}
+
+extension SpotifyAppRemoteTransport: SPTAppRemotePlayerStateDelegate {
+    func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+        onPlayerState?(
+            PlaybackObservation(
+                trackURI: playerState.track.uri,
+                isPaused: playerState.isPaused,
+                positionMs: Int(playerState.playbackPosition),
+                durationMs: Int(playerState.track.duration)
+            )
+        )
+    }
+}
+
+private final class TransportResumeBox: @unchecked Sendable {
+    private var resumed = false
+
+    func claim() -> Bool {
+        if resumed { return false }
+        resumed = true
+        return true
+    }
+}
