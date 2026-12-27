@@ -47,6 +47,7 @@ class QrTrackParserTest {
     @Test
     fun detectsNakaratShortUrl() {
         assertTrue(QrTrackParser.isNakaratShortUrl("https://nakarat.s.gy/Ab12"))
+        assertTrue(QrTrackParser.isShortLink("https://spotify.link/abc123"))
         assertFalse(QrTrackParser.isNakaratShortUrl("https://open.spotify.com/track/$trackId"))
     }
 

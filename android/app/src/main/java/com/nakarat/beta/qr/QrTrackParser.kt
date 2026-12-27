@@ -11,6 +11,13 @@ object QrTrackParser {
         "spotify.com",
         "www.spotify.com",
     )
+    private val shortHosts = setOf(
+        "nakarat.s.gy",
+        "www.nakarat.s.gy",
+        "spotify.link",
+        "www.spotify.link",
+        "spotify.app.link",
+    )
 
     fun parseTrackId(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
@@ -20,7 +27,9 @@ object QrTrackParser {
         return findEmbeddedTrackId(value)
     }
 
-    fun isNakaratShortUrl(raw: String?): Boolean {
+    fun isNakaratShortUrl(raw: String?): Boolean = isShortLink(raw)
+
+    fun isShortLink(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         return try {
             val uri = URI(raw.trim())
@@ -28,7 +37,7 @@ object QrTrackParser {
             val host = uri.host?.lowercase() ?: return false
             val path = uri.path.orEmpty()
             (scheme == "http" || scheme == "https") &&
-                (host == "nakarat.s.gy" || host == "www.nakarat.s.gy") &&
+                host in shortHosts &&
                 path.isNotBlank() && path != "/"
         } catch (_: Exception) {
             false

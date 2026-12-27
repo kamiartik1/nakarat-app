@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nakarat.beta.NakaratViewModel
 import com.nakarat.beta.PlayerUiState
+import com.nakarat.beta.data.ScanError
 import com.nakarat.beta.ui.LocalCopy
 import com.nakarat.beta.ui.components.CircleIconButton
 import com.nakarat.beta.ui.components.EqualizerBars
@@ -53,6 +54,7 @@ import com.nakarat.beta.ui.theme.WarmAmber
 fun HiddenPlayerScreen(
     viewModel: NakaratViewModel,
     player: PlayerUiState,
+    error: ScanError?,
     onClose: () -> Unit,
     onScanNext: () -> Unit,
 ) {
@@ -113,7 +115,37 @@ fun HiddenPlayerScreen(
             Row(Modifier.fillMaxWidth()) {
                 Text(formatMs(player.progressMs), color = SecondaryText, fontFamily = Poppins, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
-                Text(formatMs(player.durationMs), color = SecondaryText, fontFamily = Poppins, fontSize = 12.sp)
+                Text(
+                    if (player.durationMs > 0) formatMs(player.durationMs) else "--:--",
+                    color = SecondaryText,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                )
+            }
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    when (error) {
+                        ScanError.UNREADABLE -> copy.unreadableQr
+                        ScanError.SHORT_URL_FAILED -> copy.shortUrlFailed
+                        ScanError.NO_DEVICE -> copy.noDeviceMessage
+                        ScanError.SPOTIFY_PREMIUM -> copy.premiumRequired
+                        ScanError.SPOTIFY_AUTH -> copy.authFailed
+                        ScanError.PLAYBACK_FAILED -> copy.playbackFailed
+                        ScanError.NEED_SPOTIFY -> copy.needSpotify
+                        ScanError.OFFLINE -> copy.offline
+                        ScanError.SPOTIFY_MISSING -> copy.spotifyMissing
+                    },
+                    color = PrimaryText,
+                    fontFamily = Poppins,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NakaratCrimson.copy(alpha = 0.12f))
+                        .border(1.dp, NakaratCrimson.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                )
             }
             Spacer(Modifier.weight(1f))
             Row(

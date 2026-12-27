@@ -1,0 +1,110 @@
+package com.nakarat.beta.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackReconcilerTest {
+    private val requested = "spotify:track:4cOdK2wGLETKBW3PvgPWqT"
+
+    @Test
+    fun callbackErrorStillSucceedsWhenRequestedTrackIsPlaying() {
+        val observation = PlaybackObservation(
+            trackURI = requested,
+            isPaused = false,
+            positionMs = 1200,
+            durationMs = 208000,
+        )
+        val confirmation = PlaybackReconciler.confirm(requested, observation)
+        assertEquals(PlaybackConfirmation.REQUESTED_TRACK_PLAYING, confirmation)
+
+        val decision = PlaybackReconciler.decide(
+            confirmation = confirmation,
+            callbackFailed = true,
+            attempt = 1,
+        )
+        assertEquals(PlaybackAttemptDecision.SUCCEEDED, decision)
+        assertFalse(PlaybackReconciler.shouldShowPlaybackError(decision))
+    }
+
+    @Test
+    fun previousTrackPlayingIsNotTreatedAsSuccess() {
+        val observation = PlaybackObservation(
+            trackURI = "spotify:track:11dFghVXANMlKmJXsNCbNl",
+            isPaused = false,
+            positionMs = 44000,
+            durationMs = 180000,
+        )
+        val confirmation = PlaybackReconciler.confirm(requested, observation)
+        assertEquals(PlaybackConfirmation.DIFFERENT_TRACK, confirmation)
+        assertEquals(
+            PlaybackAttemptDecision.RETRY,
+            PlaybackReconciler.decide(confirmation, callbackFailed = true, attempt = 1),
+        )
+        assertEquals(
+            PlaybackAttemptDecision.FAILED,
+            PlaybackReconciler.decide(confirmation, callbackFailed = true, attempt = 3),
+        )
+    }
+
+    @Test
+    fun pausedRequestedTrackRetriesBeforeFailing() {
+        val observation = PlaybackObservation(
+            trackURI = "4cOdK2wGLETKBW3PvgPWqT",
+            isPaused = true,
+            positionMs = 0,
+            durationMs = 208000,
+        )
+        val confirmation = PlaybackReconciler.confirm(requested, observation)
+        assertEquals(PlaybackConfirmation.REQUESTED_TRACK_PAUSED, confirmation)
+        assertEquals(
+            PlaybackAttemptDecision.RETRY,
+            PlaybackReconciler.decide(confirmation, callbackFailed = true, attempt = 2),
+        )
+        assertEquals(
+            PlaybackAttemptDecision.FAILED,
+            PlaybackReconciler.decide(confirmation, callbackFailed = true, attempt = 3),
+        )
+    }
+
+    @Test
+    fun missingPlayerStateRetriesThenFailsOnlyAfterLastAttempt() {
+        assertEquals(
+            PlaybackConfirmation.UNKNOWN,
+            PlaybackReconciler.confirm(requested, null),
+        )
+        assertEquals(
+            PlaybackAttemptDecision.RETRY,
+            PlaybackReconciler.decide(PlaybackConfirmation.UNKNOWN, callbackFailed = true, attempt = 1),
+        )
+        assertEquals(
+            PlaybackAttemptDecision.FAILED,
+            PlaybackReconciler.decide(PlaybackConfirmation.UNKNOWN, callbackFailed = true, attempt = 3),
+        )
+        assertTrue(
+            PlaybackReconciler.shouldShowPlaybackError(
+                PlaybackReconciler.decide(PlaybackConfirmation.UNKNOWN, callbackFailed = true, attempt = 3),
+            ),
+        )
+    }
+
+    @Test
+    fun successfulCallbackWithoutStateCanSucceedOnLastAttempt() {
+        val decision = PlaybackReconciler.decide(
+            confirmation = PlaybackConfirmation.UNKNOWN,
+            callbackFailed = false,
+            attempt = 3,
+        )
+        assertEquals(PlaybackAttemptDecision.SUCCEEDED, decision)
+        assertFalse(PlaybackReconciler.shouldShowPlaybackError(decision))
+    }
+
+    @Test
+    fun trackIdParsingAcceptsUriAndBareId() {
+        assertEquals("4cOdK2wGLETKBW3PvgPWqT", PlaybackReconciler.trackID(requested))
+        assertEquals("4cOdK2wGLETKBW3PvgPWqT", PlaybackReconciler.trackID("4cOdK2wGLETKBW3PvgPWqT"))
+        assertNull(PlaybackReconciler.trackID("spotify:album:123"))
+    }
+}

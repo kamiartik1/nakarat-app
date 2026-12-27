@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.nakarat.beta.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -105,24 +109,25 @@ fun NakaratLogo(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = "NAKARAT",
-            color = PrimaryText,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = if (compact) 28.sp else 42.sp,
-            letterSpacing = if (compact) 4.sp else 6.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier
-                .width(if (compact) 42.dp else 52.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(50))
-                .background(NakaratCrimson),
-        )
-    }
+    Image(
+        painter = painterResource(R.drawable.logo_lockup_stacked_dark),
+        contentDescription = "NAKARAT",
+        modifier = modifier.width(if (compact) 156.dp else 196.dp),
+        contentScale = ContentScale.Fit,
+    )
+}
+
+@Composable
+fun BrandIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 240.dp,
+) {
+    Image(
+        painter = painterResource(R.drawable.logo_icon_dark),
+        contentDescription = "NAKARAT",
+        modifier = modifier.size(size),
+        contentScale = ContentScale.Fit,
+    )
 }
 
 @Composable

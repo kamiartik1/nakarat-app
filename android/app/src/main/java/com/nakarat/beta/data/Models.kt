@@ -28,8 +28,8 @@ data class AppSettings(
     val spotifyDisplayName: String = "",
 ) {
     val hasSpotifyClientId: Boolean get() = spotifyClientId.isNotBlank()
-    val isSpotifyConnected: Boolean get() = accessToken.isNotBlank() || refreshToken.isNotBlank()
-    val usesDemoPlayback: Boolean get() = demoMode || !isSpotifyConnected
+    val isSpotifyConnected: Boolean get() = accessToken.isNotBlank()
+    val usesDemoPlayback: Boolean get() = demoMode
 }
 
 data class PlaybackSnapshot(
@@ -52,6 +52,7 @@ enum class ScanError {
     PLAYBACK_FAILED,
     NEED_SPOTIFY,
     OFFLINE,
+    SPOTIFY_MISSING,
 }
 
 const val DEFAULT_SPOTIFY_CLIENT_ID = "98021b29181148ebb7035661c4ba0ccb"

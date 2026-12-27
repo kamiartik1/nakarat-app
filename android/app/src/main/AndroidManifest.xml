@@ -15,9 +15,15 @@
 
     <queries>
         <package android:name="com.spotify.music" />
+        <package android:name="com.spotify.music.debug" />
+        <package android:name="com.spotify.music.canary" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="spotify" />
+        </intent>
+        <intent>
+            <action android:name="com.spotify.sso.action.START_AUTH_FLOW" />
+            <data android:mimeType="text/plain" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -45,14 +51,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="callback"
-                    android:scheme="nakarat" />
             </intent-filter>
         </activity>
     </application>

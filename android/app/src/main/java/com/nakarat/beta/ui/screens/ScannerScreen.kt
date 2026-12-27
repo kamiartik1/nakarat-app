@@ -64,7 +64,6 @@ import com.nakarat.beta.ui.components.PrimaryButton
 import com.nakarat.beta.ui.components.SecondaryButton
 import com.nakarat.beta.ui.components.StatusPill
 import com.nakarat.beta.ui.components.ViewfinderCorners
-import com.nakarat.beta.ui.openSpotifyApp
 import com.nakarat.beta.ui.theme.BorderSubtle
 import com.nakarat.beta.ui.theme.Poppins
 import com.nakarat.beta.ui.theme.PrimaryText
@@ -133,7 +132,7 @@ fun ScannerScreen(
                     text = when {
                         demo -> copy.demoMode
                         connected -> copy.spotifyConnected
-                        else -> copy.spotifyDisconnected
+                        else -> copy.spotifyPillOff
                     },
                     active = connected || demo,
                     modifier = Modifier.align(Alignment.TopStart),
@@ -211,23 +210,13 @@ fun ScannerScreen(
             ScanError.PLAYBACK_FAILED -> copy.playbackFailed
             ScanError.NEED_SPOTIFY -> copy.needSpotify
             ScanError.OFFLINE -> copy.offline
+            ScanError.SPOTIFY_MISSING -> copy.spotifyMissing
         }
         AlertDialog(
             onDismissRequest = viewModel::clearScanError,
             text = { Text(message, fontFamily = Poppins, color = PrimaryText) },
             confirmButton = {
-                Column {
-                    if (showNoDevice || error == ScanError.NO_DEVICE) {
-                        PrimaryButton(copy.openSpotify, onClick = { openSpotifyApp(context) })
-                        Spacer(Modifier.height(8.dp))
-                        SecondaryButton(copy.retry, onClick = {
-                            viewModel.clearScanError()
-                            viewModel.retryLastTrack(onTrackReady)
-                        })
-                    } else {
-                        TextButton(onClick = viewModel::clearScanError) { Text(copy.ok) }
-                    }
-                }
+                TextButton(onClick = viewModel::clearScanError) { Text(copy.ok) }
             },
             containerColor = Color(0xFF191625),
         )

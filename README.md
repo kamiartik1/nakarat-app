@@ -13,9 +13,10 @@ See [`web/README.md`](web/README.md) for local run instructions.
 
 ## `android/`
 
-Nakarat Android Beta built with Kotlin, Jetpack Compose, CameraX, and ML Kit.
+Nakarat Android Beta built with Kotlin, Jetpack Compose, CameraX, ML Kit, and the official Spotify App Remote SDK.
 
-- Spotify PKCE redirect URI: `nakarat://callback`
+- Application id: `com.nakarat.beta`
+- Spotify redirect URI: `nakarat://callback`
 
 See [`android/README.md`](android/README.md) for sideload and build instructions.
 
