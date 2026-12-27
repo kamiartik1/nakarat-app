@@ -52,6 +52,7 @@ final class AppModel: ObservableObject {
     @Published var resolving = false
     @Published var torchOn = false
     @Published var privacyOpen = false
+    @Published var diagnosticsOpen = false
     @Published var player = HiddenPlaybackSnapshot.idle
     @Published var cameraDenied = false
 
@@ -176,7 +177,7 @@ final class AppModel: ObservableObject {
     }
 
     func openScanner() {
-        error = nil
+        clearError(reason: "scanner opened")
         refreshCameraPermission()
         screen = .scanner
         debouncer.reset()
@@ -238,11 +239,11 @@ final class AppModel: ObservableObject {
                     }
                 }
             } catch {
-                if spotify.isPlayingRequestedTrack {
-                    self.error = nil
+                if spotify.isPlaybackConfirmed || spotify.snapshot.isPlaying {
+                    self.clearError(reason: "playing state after pause or resume")
                     return
                 }
-                self.error = map(error)
+                self.showError(map(error), reason: "pause or resume failed")
             }
         }
     }
@@ -265,11 +266,11 @@ final class AppModel: ObservableObject {
                 startProgressTicker()
                 armPreviewStop()
             } catch {
-                if spotify.isPlayingRequestedTrack {
-                    self.error = nil
+                if spotify.isPlaybackConfirmed || spotify.snapshot.isPlaying {
+                    self.clearError(reason: "playing state after restart")
                     return
                 }
-                self.error = map(error)
+                self.showError(map(error), reason: "restart failed")
             }
         }
     }
@@ -290,12 +291,9 @@ final class AppModel: ObservableObject {
         demoTask?.cancel()
         progressTask?.cancel()
         previewStartedAt = nil
-        if !demoMode {
-            let serial = spotify.playbackSerial
-            Task { await spotify.pause(ifSerial: serial) }
-        }
         player = .idle
         screen = next
+        clearError(reason: next == .scanner ? "scanner opened" : "left player")
         if next == .scanner {
             debouncer.reset()
         }
@@ -358,7 +356,7 @@ final class AppModel: ObservableObject {
         } catch {
             guard requestID == playRequestID else { return }
             // The play callback can fail after Spotify has already started the card.
-            let alreadyConfirmed = playbackAlreadyConfirmed()
+            let alreadyConfirmed = spotify.isPlaybackConfirmed
             let confirmedLater = await spotify.confirmRequestedTrackPlaying(trackId)
             if alreadyConfirmed || confirmedLater {
                 guard requestID == playRequestID else { return }
@@ -372,18 +370,18 @@ final class AppModel: ObservableObject {
                 return
             }
             // A newer scan, or a play that player state already confirmed, must not show this failure.
-            guard requestID == playRequestID, !playbackAlreadyConfirmed() else {
+            guard requestID == playRequestID, !spotify.isPlaybackConfirmed else {
                 if requestID == playRequestID { self.error = nil }
                 return
             }
             player.isPlaying = false
             progressTask?.cancel()
-            self.error = map(error)
+            self.showError(map(error), reason: "play callback failed and no playing state arrived")
         }
     }
 
     private func playbackAlreadyConfirmed() -> Bool {
-        spotify.isPlayingRequestedTrack || (spotify.phase == .playing && spotify.snapshot.isPlaying)
+        spotify.isPlaybackConfirmed
     }
 
     private func adoptPlaybackSnapshot(_ incoming: HiddenPlaybackSnapshot) {
@@ -406,10 +404,22 @@ final class AppModel: ObservableObject {
     }
 
     private func clearPlaybackErrorIfConfirmed() {
-        guard player.isPlaying, playbackAlreadyConfirmed() else { return }
+        guard player.isPlaying || spotify.snapshot.isPlaying else { return }
         if error == .playback || error == .noDevice {
-            error = nil
+            clearError(reason: "playing state")
         }
+    }
+
+    private func showError(_ error: UserFacingError, reason: String) {
+        self.error = error
+        PlaybackDiagnostics.shared.record("error banner \(reason)")
+    }
+
+    private func clearError(reason: String) {
+        if error != nil {
+            PlaybackDiagnostics.shared.record("error banner cleared: \(reason)")
+        }
+        error = nil
     }
 
     private func startProgressTicker() {
@@ -450,7 +460,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(HiddenPlayerLogic.previewLimitMs) * 1_000_000)
             guard let self, !Task.isCancelled else { return }
             if !self.demoMode {
-                await self.spotify.pause()
+                await self.spotify.pause(ifSerial: self.spotify.playbackSerial, source: "preview timer")
             }
             self.player.isPlaying = false
             self.demoTask?.cancel()

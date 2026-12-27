@@ -3,6 +3,8 @@ package com.nakarat.beta.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +52,7 @@ import com.nakarat.beta.ui.theme.SecondarySurface
 import com.nakarat.beta.ui.theme.SecondaryText
 import com.nakarat.beta.ui.theme.WarmAmber
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HiddenPlayerScreen(
     viewModel: NakaratViewModel,
@@ -57,6 +60,7 @@ fun HiddenPlayerScreen(
     error: ScanError?,
     onClose: () -> Unit,
     onScanNext: () -> Unit,
+    onDiagnostics: () -> Unit = {},
 ) {
     val copy = LocalCopy.current
     NakaratBackground {
@@ -76,6 +80,12 @@ fun HiddenPlayerScreen(
                 StatusPill(
                     text = if (player.isPlaying) copy.hiddenModePlaying else copy.hiddenModePaused,
                     active = player.isPlaying,
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .combinedClickable(onClick = {}, onLongClick = onDiagnostics),
                 )
             }
             Spacer(Modifier.weight(1f))

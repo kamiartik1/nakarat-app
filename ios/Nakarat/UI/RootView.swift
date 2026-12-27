@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -32,6 +33,21 @@ struct RootView: View {
             if UITestLaunch.isEnabled {
                 UITestScanInjector()
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if model.screen == .player {
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 0.6) {
+                        model.diagnosticsOpen = true
+                    }
+                    .accessibilityIdentifier("player-diagnostics")
+            }
+        }
+        .sheet(isPresented: $model.diagnosticsOpen) {
+            DiagnosticsSheet()
+                .environmentObject(model)
         }
         .sheet(isPresented: $model.privacyOpen) {
             PrivacySheet()
@@ -410,6 +426,9 @@ struct HomeScreen: View {
                     .padding(.trailing, 4)
                     .padding(.bottom, 2)
                     .accessibilityIdentifier("home-version")
+                    .onLongPressGesture(minimumDuration: 0.6) {
+                        model.diagnosticsOpen = true
+                    }
             }
         }
     }
@@ -720,6 +739,37 @@ struct PlayerScreen: View {
         .onAppear {
             if !model.demoMode {
                 model.resyncHiddenPlayer()
+            }
+        }
+    }
+}
+
+struct DiagnosticsSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var diagnostics = PlaybackDiagnostics.shared
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(diagnostics.text.isEmpty ? "No App Remote events yet." : diagnostics.text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Brand.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(16)
+            }
+            .background(Brand.canvas)
+            .navigationTitle("Diagnostics")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { model.diagnosticsOpen = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Copy") {
+                        UIPasteboard.general.string = diagnostics.text
+                    }
+                }
             }
         }
     }

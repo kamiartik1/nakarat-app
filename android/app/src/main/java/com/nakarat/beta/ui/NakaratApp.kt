@@ -3,6 +3,8 @@ package com.nakarat.beta.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +92,7 @@ private object Routes {
     const val Settings = "settings"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NakaratApp(
     viewModel: NakaratViewModel,
@@ -106,6 +109,7 @@ fun NakaratApp(
         return
     }
     val nav = rememberNavController()
+    var diagnosticsOpen by remember { mutableStateOf(false) }
     val start = if (boot.onboardingComplete) Routes.Home else Routes.Welcome
 
     LaunchedEffect(incomingIntent?.data) {
@@ -177,6 +181,7 @@ fun NakaratApp(
                     onPlay = { nav.navigate(Routes.Scanner) },
                     onRules = { nav.navigate(Routes.Rules) },
                     onSettings = { nav.navigate(Routes.Settings) },
+                    onDiagnostics = { diagnosticsOpen = true },
                 )
             }
             composable(Routes.Scanner) {
@@ -209,6 +214,7 @@ fun NakaratApp(
                             launchSingleTop = true
                         }
                     },
+                    onDiagnostics = { diagnosticsOpen = true },
                 )
             }
             composable(Routes.Settings) {
@@ -224,7 +230,39 @@ fun NakaratApp(
         if (session.scanError != null && nav.currentDestination?.route != Routes.Scanner) {
             ErrorDialog(error = session.scanError, onDismiss = viewModel::clearScanError)
         }
+        if (diagnosticsOpen) {
+            DiagnosticsDialog(onDismiss = { diagnosticsOpen = false })
+        }
     }
+}
+
+@Composable
+private fun DiagnosticsDialog(onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lines by com.nakarat.beta.spotify.PlaybackDiagnostics.lines.collectAsStateWithLifecycle()
+    val text = lines.joinToString("\n").ifBlank { "No App Remote events yet." }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Diagnostics", fontFamily = Poppins) },
+        text = {
+            Text(
+                text = text,
+                fontFamily = Poppins,
+                fontSize = 12.sp,
+                color = SecondaryText,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nakarat diagnostics", text))
+            }) { Text("Copy") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable
@@ -540,11 +578,13 @@ private fun ModeCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeScreen(
     onPlay: () -> Unit,
     onRules: () -> Unit,
     onSettings: () -> Unit,
+    onDiagnostics: () -> Unit,
 ) {
     val copy = LocalCopy.current
     NakaratBackground {
@@ -579,7 +619,11 @@ private fun HomeScreen(
                 fontSize = 11.sp,
                 modifier = Modifier
                     .align(Alignment.End)
-                    .padding(top = 8.dp),
+                    .padding(top = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = onDiagnostics,
+                    ),
             )
         }
     }

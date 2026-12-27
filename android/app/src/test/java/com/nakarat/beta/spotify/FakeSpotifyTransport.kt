@@ -34,6 +34,13 @@ class FakeSpotifyTransport : SpotifyTransport {
     var duplicatePlayerState = false
     var suppressPlayerState = false
     var forcedObservation: PlaybackObservation? = null
+    var reportedURIOverride: String? = null
+    var emitPreviousTrackFirst = false
+    var pausedAfterPlayMs = 0L
+    var durationDelayMs = 0L
+    var hideDuration = false
+    private var previousURI: String? = null
+    private var playStartedAt = 0L
     var subscribeCount = 0
         private set
     var pauseCount = 0
@@ -92,7 +99,21 @@ class FakeSpotifyTransport : SpotifyTransport {
         if (playStartDelayMs > 0) {
             kotlinx.coroutines.delay(playStartDelayMs)
         }
+        previousURI = currentURI
         startTrack(uri)
+        if (emitPreviousTrackFirst) {
+            previousURI?.let { previous ->
+                onPlayerState?.invoke(
+                    PlaybackObservation(previous, isPaused = false, positionMs = 12_000, durationMs = durationMs),
+                )
+            }
+        }
+        if (pausedAfterPlayMs > 0) {
+            isPaused = true
+            publishState()
+            kotlinx.coroutines.delay(pausedAfterPlayMs)
+            isPaused = false
+        }
         publishState()
         if (lateFailureAfterConfirm) {
             kotlinx.coroutines.delay(40)
@@ -148,12 +169,14 @@ class FakeSpotifyTransport : SpotifyTransport {
     fun observation(): PlaybackObservation? {
         forcedObservation?.let { return it }
         if (suppressPlayerState) return null
-        val uri = currentURI ?: return null
+        val uri = reportedURIOverride ?: currentURI ?: return null
+        val durationReady = !hideDuration &&
+            (durationDelayMs == 0L || System.currentTimeMillis() - playStartedAt >= durationDelayMs)
         return PlaybackObservation(
             trackURI = uri,
             isPaused = isPaused,
             positionMs = currentPosition(),
-            durationMs = durationMs,
+            durationMs = if (durationReady) durationMs else 0,
         )
     }
 
@@ -162,11 +185,8 @@ class FakeSpotifyTransport : SpotifyTransport {
     }
 
     private fun startTrack(uri: String) {
-        if (currentURI != uri) {
-            positionAnchorMs = 0
-        } else if (isPaused) {
-            positionAnchorMs = currentPosition()
-        }
+        positionAnchorMs = 0
+        playStartedAt = System.currentTimeMillis()
         currentURI = uri
         isPaused = false
         positionAnchorAt = System.currentTimeMillis()

@@ -44,6 +44,7 @@
 		DE87CA6670AD1B1F7D30681A /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8A88A596B5CC526BE7667A4 /* Components.swift */; };
 		E8C0A0C89352F70379ACF879 /* QrTrackParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5BEED854EF7EA292455581 /* QrTrackParser.swift */; };
 		F76D8D793DB31CD51C203C6F /* Poppins-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 47D58EE70B07EBF81103DC25 /* Poppins-Light.ttf */; };
+		FC0DCD0062551D5F4AC4C449 /* PlaybackDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CDBBE90CCF3163C0DF6C5B /* PlaybackDiagnostics.swift */; };
 		FCA0EBC7F716BD4CD4CF3EA8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3528BBAC228C1438E2ED1E3C /* PrivacyInfo.xcprivacy */; };
 		FE05CB48A3A19335FE5B5346 /* Poppins-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 460901CE84D9316E86B60FD2 /* Poppins-Regular.ttf */; };
 /* End PBXBuildFile section */
@@ -104,6 +105,7 @@
 		D19F6530714D3F5A89F687EE /* QrTrackParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrTrackParserTests.swift; sourceTree = "<group>"; };
 		DDC30CD385F6E14AF873DB5B /* HiddenPlayerLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenPlayerLogicTests.swift; sourceTree = "<group>"; };
 		E224E707B8D4AE3437C7C2A7 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		E9CDBBE90CCF3163C0DF6C5B /* PlaybackDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackDiagnostics.swift; sourceTree = "<group>"; };
 		F0068FB08741002E47963FB3 /* PlaybackReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackReconciler.swift; sourceTree = "<group>"; };
 		F8A88A596B5CC526BE7667A4 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		FE8781645E40FEAD15BF4DFA /* SpotifyTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyTransport.swift; sourceTree = "<group>"; };
@@ -238,6 +240,7 @@
 		D1478C8459B95A28C6B34DF1 /* Spotify */ = {
 			isa = PBXGroup;
 			children = (
+				E9CDBBE90CCF3163C0DF6C5B /* PlaybackDiagnostics.swift */,
 				B0D1522EFEB5CA16EDD10837 /* SpotifyConfig.swift */,
 				32CD6778D10B7127446C626D /* SpotifyRemote.swift */,
 				FE8781645E40FEAD15BF4DFA /* SpotifyTransport.swift */,
@@ -395,6 +398,7 @@
 				41F3C090BC3E0D1C0AA4A8C2 /* HiddenPlayerLogic.swift in Sources */,
 				0C46C116E9091E68ACE8BFDE /* NakaratApp.swift in Sources */,
 				0C54EE5F496DE6DE79A61138 /* OnChangeCompat.swift in Sources */,
+				FC0DCD0062551D5F4AC4C449 /* PlaybackDiagnostics.swift in Sources */,
 				99FB7FADBB00B4DC4BB4B73D /* PlaybackReconciler.swift in Sources */,
 				764B1D27ACBD893C56DED569 /* PlaybackTiming.swift in Sources */,
 				594D6E58B182A5D982428D98 /* QRScannerView.swift in Sources */,
@@ -657,7 +661,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -666,7 +670,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.5;
+				MARKETING_VERSION = 1.0.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;
@@ -684,7 +688,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -693,7 +697,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.5;
+				MARKETING_VERSION = 1.0.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nakarat.beta;
 				PRODUCT_NAME = Nakarat;
 				SDKROOT = iphoneos;

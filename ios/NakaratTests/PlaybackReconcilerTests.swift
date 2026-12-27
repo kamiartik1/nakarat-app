@@ -92,6 +92,38 @@ final class PlaybackReconcilerTests: XCTestCase {
         XCTAssertFalse(PlaybackReconciler.shouldShowPlaybackError(decision))
     }
 
+    func testRelinkedPlayingURICountsAsStartedAfterPlay() {
+        let observation = PlaybackObservation(
+            trackURI: "spotify:track:7ouMYWpwJ422jRcDASZB7P",
+            isPaused: false,
+            positionMs: 800,
+            durationMs: 208000
+        )
+        XCTAssertEqual(
+            PlaybackReconciler.confirm(requestedURI: requested, observation: observation),
+            .differentTrack
+        )
+        XCTAssertTrue(
+            PlaybackReconciler.playbackStarted(
+                requestedURI: requested,
+                observation: observation,
+                trackURIBeforePlay: "spotify:track:11dFghVXANMlKmJXsNCbNl"
+            )
+        )
+        XCTAssertFalse(
+            PlaybackReconciler.playbackStarted(
+                requestedURI: requested,
+                observation: PlaybackObservation(
+                    trackURI: "spotify:track:11dFghVXANMlKmJXsNCbNl",
+                    isPaused: false,
+                    positionMs: 44000,
+                    durationMs: 180000
+                ),
+                trackURIBeforePlay: "spotify:track:11dFghVXANMlKmJXsNCbNl"
+            )
+        )
+    }
+
     func testTrackIDParsingAcceptsURIAndBareID() {
         XCTAssertEqual(PlaybackReconciler.trackID(from: requested), "4cOdK2wGLETKBW3PvgPWqT")
         XCTAssertEqual(PlaybackReconciler.trackID(from: "4cOdK2wGLETKBW3PvgPWqT"), "4cOdK2wGLETKBW3PvgPWqT")

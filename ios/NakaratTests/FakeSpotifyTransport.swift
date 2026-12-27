@@ -30,6 +30,16 @@ final class FakeSpotifyTransport: SpotifyTransport {
     var wakeStartsRequestedTrack = true
     /// Hold player state back so playback can succeed before duration arrives.
     var suppressPlayerState = false
+    /// Spotify market relinking: player state reports this URI instead of the one that was played.
+    var reportedURIOverride: String?
+    /// First player-state sample after play still describes the previous track.
+    var emitPreviousTrackFirst = false
+    /// Report paused for this long after play starts, then resume the playing state.
+    var pausedAfterPlayNanoseconds: UInt64 = 0
+    /// Report duration 0 until this delay has passed.
+    var durationDelayNanoseconds: UInt64 = 0
+    /// Never report a duration.
+    var hideDuration = false
     /// When set, fetch and events report this observation instead of the live one.
     var forcedObservation: PlaybackObservation?
     private(set) var playCallbackFinished = false
@@ -42,8 +52,10 @@ final class FakeSpotifyTransport: SpotifyTransport {
     private(set) var resumeCount = 0
     private(set) var connectCount = 0
     private(set) var currentURI: String?
+    private(set) var previousURI: String?
     private(set) var isPaused = true
     var durationMs = 208_000
+    private var playStartedAt = Date()
 
     private var positionAnchorMs = 0
     private var positionAnchorAt = Date()
@@ -94,8 +106,35 @@ final class FakeSpotifyTransport: SpotifyTransport {
         if playStartDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: playStartDelayNanoseconds)
         }
+        previousURI = currentURI
         startTrack(uri)
-        publishState()
+        if emitPreviousTrackFirst, let previousURI {
+            deliver(PlaybackObservation(
+                trackURI: previousURI,
+                isPaused: false,
+                positionMs: 12_000,
+                durationMs: durationMs
+            ))
+        }
+        if pausedAfterPlayNanoseconds > 0 {
+            isPaused = true
+            publishState()
+            let delay = pausedAfterPlayNanoseconds
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: delay)
+                self.isPaused = false
+                self.publishState()
+            }
+        } else {
+            publishState()
+        }
+        if durationDelayNanoseconds > 0 {
+            let delay = durationDelayNanoseconds
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: delay)
+                self.publishState()
+            }
+        }
         if playCallbackDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: playCallbackDelayNanoseconds)
         }
@@ -162,11 +201,13 @@ final class FakeSpotifyTransport: SpotifyTransport {
     func observation() -> PlaybackObservation? {
         if let forcedObservation { return forcedObservation }
         guard !suppressPlayerState, let currentURI else { return nil }
+        let elapsed = Date().timeIntervalSince(playStartedAt) * 1_000_000_000
+        let durationReady = !hideDuration && (durationDelayNanoseconds == 0 || elapsed >= Double(durationDelayNanoseconds))
         return PlaybackObservation(
-            trackURI: currentURI,
+            trackURI: reportedURIOverride ?? currentURI,
             isPaused: isPaused,
             positionMs: currentPosition(),
-            durationMs: durationMs
+            durationMs: durationReady ? durationMs : 0
         )
     }
 
@@ -177,14 +218,11 @@ final class FakeSpotifyTransport: SpotifyTransport {
     }
 
     private func startTrack(_ uri: String) {
-        if currentURI != uri {
-            positionAnchorMs = 0
-        } else if isPaused {
-            freezePosition()
-        }
+        positionAnchorMs = 0
         currentURI = uri
         isPaused = false
         positionAnchorAt = Date()
+        playStartedAt = Date()
     }
 
     private func freezePosition() {

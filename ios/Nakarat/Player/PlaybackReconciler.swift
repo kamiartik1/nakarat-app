@@ -48,6 +48,25 @@ enum PlaybackReconciler {
         return observation.isPaused ? .requestedTrackPaused : .requestedTrackPlaying
     }
 
+    /// Playback counts as started when Spotify is not paused and the current track is the
+    /// scanned URI, a relinked URI, or any track that changed after our play call.
+    /// A URI mismatch alone is never a failure. The previous track still playing is not success.
+    static func playbackStarted(
+        requestedURI: String,
+        observation: PlaybackObservation?,
+        trackURIBeforePlay: String?
+    ) -> Bool {
+        guard let observation, !observation.isPaused else { return false }
+        if confirm(requestedURI: requestedURI, observation: observation) == .requestedTrackPlaying {
+            return true
+        }
+        let observed = observation.trackURI.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !observed.isEmpty else { return false }
+        let before = trackURIBeforePlay?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if before.isEmpty { return true }
+        return observed != before && trackID(from: observed) != trackID(from: before)
+    }
+
     /// A play callback error is not a failure when Spotify is already playing the scanned track.
     /// The App Remote callback can report a dropped connection after playback has started.
     static func decide(

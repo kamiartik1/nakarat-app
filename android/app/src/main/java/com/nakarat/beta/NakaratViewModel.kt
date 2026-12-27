@@ -20,6 +20,7 @@ import com.nakarat.beta.player.ScanScreen
 import com.nakarat.beta.qr.QrTrackParser
 import com.nakarat.beta.qr.ScanDebouncer
 import com.nakarat.beta.qr.ShortUrlResolver
+import com.nakarat.beta.spotify.PlaybackDiagnostics
 import com.nakarat.beta.spotify.SpotifyAppRemoteTransport
 import com.nakarat.beta.spotify.SpotifyConfig
 import com.nakarat.beta.spotify.SpotifyRemote
@@ -436,11 +437,8 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         previewJob?.cancel()
         scanDebouncer.reset()
         scanController.leavePlayer(toScanner = true)
-        if (!_session.value.player.demo) {
-            val serial = spotify.playbackSerial
-            viewModelScope.launch { runCatching { spotify.pause(serial) } }
-        }
-        _session.update { it.copy(player = PlayerUiState(), playerError = null) }
+        _session.update { it.copy(player = PlayerUiState(), playerError = null, scanError = null) }
+        PlaybackDiagnostics.record("error banner cleared: scanner opened")
     }
 
     private fun startDemoPlayback() {

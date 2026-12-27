@@ -102,6 +102,36 @@ class PlaybackReconcilerTest {
     }
 
     @Test
+    fun relinkedPlayingUriCountsAsStartedAfterPlay() {
+        val observation = PlaybackObservation(
+            trackURI = "spotify:track:7ouMYWpwJ422jRcDASZB7P",
+            isPaused = false,
+            positionMs = 800,
+            durationMs = 208000,
+        )
+        assertEquals(PlaybackConfirmation.DIFFERENT_TRACK, PlaybackReconciler.confirm(requested, observation))
+        assertTrue(
+            PlaybackReconciler.playbackStarted(
+                requested,
+                observation,
+                "spotify:track:11dFghVXANMlKmJXsNCbNl",
+            ),
+        )
+        assertFalse(
+            PlaybackReconciler.playbackStarted(
+                requested,
+                PlaybackObservation(
+                    trackURI = "spotify:track:11dFghVXANMlKmJXsNCbNl",
+                    isPaused = false,
+                    positionMs = 44000,
+                    durationMs = 180000,
+                ),
+                "spotify:track:11dFghVXANMlKmJXsNCbNl",
+            ),
+        )
+    }
+
+    @Test
     fun trackIdParsingAcceptsUriAndBareId() {
         assertEquals("4cOdK2wGLETKBW3PvgPWqT", PlaybackReconciler.trackID(requested))
         assertEquals("4cOdK2wGLETKBW3PvgPWqT", PlaybackReconciler.trackID("4cOdK2wGLETKBW3PvgPWqT"))

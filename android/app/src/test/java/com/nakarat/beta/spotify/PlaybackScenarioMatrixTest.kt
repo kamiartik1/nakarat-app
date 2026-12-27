@@ -288,6 +288,68 @@ class PlaybackScenarioMatrixTest {
     }
 
     @Test
+    fun relinkedTrackURIStillShowsDurationAndKeepsPlaying() = runBlocking {
+        val session = connectedSession()
+        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        session.controller.handleScan(url(trackA))
+        assertEquals(ScanScreen.PLAYER, session.controller.screen)
+        assertNull(session.controller.error)
+        assertTrue(session.controller.player.isPlaying)
+        session.remote.refreshSnapshot()
+        session.controller.syncFromRemote()
+        assertEquals(216_000, session.controller.player.durationMs)
+        delay(400)
+        session.remote.tickProgress()
+        assertTrue(session.remote.snapshot.value.isPlaying)
+        assertTrue(session.remote.snapshot.value.progressMs > 0)
+        assertNull(session.controller.error)
+    }
+
+    @Test
+    fun delayedDurationIsAppliedWhenItArrives() = runBlocking {
+        val session = connectedSession()
+        session.fake.durationDelayMs = 250
+        session.controller.handleScan(url(trackA))
+        delay(400)
+        session.remote.refreshSnapshot()
+        session.controller.syncFromRemote()
+        assertEquals(216_000, session.controller.player.durationMs)
+        assertTrue(session.controller.player.isPlaying)
+        assertNull(session.controller.error)
+    }
+
+    @Test
+    fun briefPausedStateAfterPlayDoesNotPauseOrShowError() = runBlocking {
+        val session = connectedSession()
+        session.fake.pausedAfterPlayMs = 150
+        session.controller.handleScan(url(trackA))
+        assertTrue(session.controller.player.isPlaying)
+        assertNull(session.controller.error)
+        assertEquals(0, session.fake.pauseCount)
+    }
+
+    @Test
+    fun previousTrackStateBeforeRelinkedPlayStillConfirms() = runBlocking {
+        val session = playingSession()
+        session.controller.leavePlayer(toScanner = true)
+        session.fake.emitPreviousTrackFirst = true
+        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        session.controller.handleScan(url(trackB))
+        assertEquals("spotify:track:$trackB", session.fake.playURIs.last())
+        assertTrue(session.controller.player.isPlaying)
+        assertNull(session.controller.error)
+    }
+
+    @Test
+    fun scannerClearsPlaybackErrorBanner() = runBlocking {
+        val session = playingSession()
+        session.controller.error = ScanError.PLAYBACK_FAILED
+        session.controller.leavePlayer(toScanner = true)
+        assertEquals(ScanScreen.SCANNER, session.controller.screen)
+        assertNull(session.controller.error)
+    }
+
+    @Test
     fun subscribeHappensOncePerConnection() = runBlocking {
         val session = playingSession()
         val first = session.fake.subscribeCount

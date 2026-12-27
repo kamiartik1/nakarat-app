@@ -48,6 +48,25 @@ object PlaybackReconciler {
     }
 
     /**
+     * Playback counts as started when Spotify is not paused and the current track is the
+     * scanned URI, a relinked URI, or any track that changed after our play call.
+     * A URI mismatch alone is never a failure. The previous track still playing is not success.
+     */
+    fun playbackStarted(
+        requestedURI: String,
+        observation: PlaybackObservation?,
+        trackURIBeforePlay: String?,
+    ): Boolean {
+        if (observation == null || observation.isPaused) return false
+        if (confirm(requestedURI, observation) == PlaybackConfirmation.REQUESTED_TRACK_PLAYING) return true
+        val observed = observation.trackURI.trim()
+        if (observed.isEmpty()) return false
+        val before = trackURIBeforePlay?.trim().orEmpty()
+        if (before.isEmpty()) return true
+        return observed != before && trackID(observed) != trackID(before)
+    }
+
+    /**
      * A play callback error is not a failure when Spotify is already playing the scanned track.
      * App Remote can report a dropped connection after playback has started.
      */

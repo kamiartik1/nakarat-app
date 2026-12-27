@@ -50,6 +50,9 @@ final class SpotifyRemote: ObservableObject {
     /// False until player state matches the latest play, pause, or resume.
     private var commandSettled = true
     private(set) var playbackSerial = 0
+    /// Track URI observed immediately before the current play call. Used to accept a relinked URI.
+    private var trackURIBeforePlay: String?
+    private var sawPlayingState = false
 
     init(
         transport: SpotifyTransport? = nil,
@@ -82,16 +85,19 @@ final class SpotifyRemote: ObservableObject {
     private func superInit(accessToken: String?) {
         transport.onConnected = { [weak self] in
             Task { @MainActor in
+                PlaybackDiagnostics.shared.record("connect")
                 self?.handleConnected()
             }
         }
         transport.onConnectFailed = { [weak self] in
             Task { @MainActor in
+                PlaybackDiagnostics.shared.record("connect failed")
                 self?.handleConnectFailed()
             }
         }
         transport.onDisconnected = { [weak self] in
             Task { @MainActor in
+                PlaybackDiagnostics.shared.record("disconnect")
                 self?.isConnected = false
             }
         }
@@ -113,8 +119,14 @@ final class SpotifyRemote: ObservableObject {
 
     var isPlayingRequestedTrack: Bool {
         guard let requestedTrackURI else { return false }
-        return PlaybackReconciler.confirm(requestedURI: requestedTrackURI, observation: lastObservation) == .requestedTrackPlaying
+        return PlaybackReconciler.playbackStarted(
+            requestedURI: requestedTrackURI,
+            observation: lastObservation,
+            trackURIBeforePlay: trackURIBeforePlay
+        )
     }
+
+    var isPlaybackConfirmed: Bool { isPlayingRequestedTrack || sawPlayingState }
 
     func confirmRequestedTrackPlaying(_ trackId: String) async -> Bool {
         let uri = "spotify:track:\(trackId)"
@@ -193,7 +205,10 @@ final class SpotifyRemote: ObservableObject {
         phase = .idle
         playInFlight = true
         lastObservation = nil
+        sawPlayingState = false
+        trackURIBeforePlay = nil
         snapshot = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: 0)
+        PlaybackDiagnostics.shared.record("play requested \(uri)")
         defer {
             if epoch == playEpoch {
                 playInFlight = false
@@ -220,9 +235,9 @@ final class SpotifyRemote: ObservableObject {
             await readPlayerStateOnce()
         } catch {
             guard epoch == playEpoch else { return }
-            let alreadyPlaying = isPlayingRequestedTrack
-            let confirmedLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
-            if alreadyPlaying || confirmedLater {
+            let alreadyPlaying = isPlaybackConfirmed
+            let confirmedLater = await waitForPlaybackStarted(uri, timeoutSeconds: timing.failureWindowSeconds)
+            if alreadyPlaying || confirmedLater || sawPlayingState {
                 markConfirmed(epoch)
                 await readPlayerStateOnce()
                 return
@@ -230,6 +245,8 @@ final class SpotifyRemote: ObservableObject {
             if phase != .failed {
                 advance(.retriesExhausted)
             }
+            snapshot.isPlaying = false
+            PlaybackDiagnostics.shared.record("play failed \(error.localizedDescription)")
             throw error
         }
     }
@@ -249,11 +266,11 @@ final class SpotifyRemote: ObservableObject {
     }
 
     func pause() async {
-        await pause(ifSerial: playbackSerial)
+        await pause(ifSerial: playbackSerial, source: "user")
     }
 
     /// A pause started while leaving the player must not stop a song that a newer scan already started.
-    func pause(ifSerial serial: Int) async {
+    func pause(ifSerial serial: Int, source: String = "user") async {
         guard serial == playbackSerial else { return }
         commandSerial += 1
         let serialNow = commandSerial
@@ -264,6 +281,7 @@ final class SpotifyRemote: ObservableObject {
             _ = await connectAndWait(timeoutSeconds: timing.connectRetrySeconds)
         }
         guard serial == playbackSerial, transport.isConnected else { return }
+        PlaybackDiagnostics.shared.record("pause sent by \(source)")
         await transport.pause()
         guard serial == playbackSerial, serialNow == commandSerial else { return }
         if let observation = await transport.fetchPlayerState() {
@@ -299,6 +317,7 @@ final class SpotifyRemote: ObservableObject {
                 throw SpotifyRemoteError.notConnected
             }
         }
+        PlaybackDiagnostics.shared.record("resume sent by user")
         try await transport.resume()
         guard serialNow == commandSerial else { return }
         if let observation = await transport.fetchPlayerState() {
@@ -381,18 +400,14 @@ final class SpotifyRemote: ObservableObject {
             phase = .issuingPlay
             // Every scan issues play for the newly scanned URI, even if another song is already active.
             lastCallbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
-            if isPlayingRequestedTrack { return }
+            if isPlaybackConfirmed { return }
             phase = .confirmingPlayback
-            let confirmed = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
-            let decision = PlaybackReconciler.decide(
-                confirmation: PlaybackReconciler.confirm(requestedURI: uri, observation: lastObservation),
-                callbackFailed: lastCallbackFailed,
-                attempt: attempt
-            )
-            if confirmed || decision == .succeeded || isPlayingRequestedTrack {
+            let window = lastCallbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
+            let confirmed = await waitForPlaybackStarted(uri, timeoutSeconds: window)
+            if confirmed || isPlaybackConfirmed || !lastCallbackFailed {
                 return
             }
-            if decision == .failed { break }
+            if attempt == PlaybackReconciler.maxAttempts { break }
 
             // A dropped connection after play-uri is common. Reconnect, and wake if Spotify died.
             if transport.isConnected {
@@ -407,34 +422,49 @@ final class SpotifyRemote: ObservableObject {
             return
         }
 
-        let playingNow = isPlayingRequestedTrack
-        let playingLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
-        if playingNow || playingLater {
+        let playingNow = isPlaybackConfirmed
+        let playingLater = await waitForPlaybackStarted(uri, timeoutSeconds: timing.failureWindowSeconds)
+        if playingNow || playingLater || !lastCallbackFailed {
             return
         }
         if isStale(epoch) { return }
-        throw lastCallbackFailed ? SpotifyRemoteError.playFailed : SpotifyRemoteError.notConnected
+        throw SpotifyRemoteError.playFailed
     }
 
     /// Start the track, but finish as soon as player state shows it playing.
     /// A play callback that arrives later is ignored once that confirmation exists.
     private func playUntilConfirmedOrCallback(_ uri: String, epoch: Int) async -> Bool {
+        if trackURIBeforePlay == nil {
+            trackURIBeforePlay = lastObservation?.trackURI ?? ""
+            if let current = await transport.fetchPlayerState() {
+                trackURIBeforePlay = current.trackURI
+                apply(current)
+            }
+        }
+        PlaybackDiagnostics.shared.record("playUri sent \(uri)")
         let callback = Task { await self.transport.play(uri: uri) }
         let deadline = Date().addingTimeInterval(timing.confirmSeconds)
         while Date() < deadline {
-            if isPlayingRequestedTrack || isStale(epoch) {
+            if isPlaybackConfirmed || isStale(epoch) {
                 return false
             }
             if let observation = await transport.fetchPlayerState() {
                 apply(observation)
-                if isPlayingRequestedTrack { return false }
+                if isPlaybackConfirmed {
+                    return false
+                }
             }
             if callback.isCancelled { break }
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
             if callback.isCancelled { break }
         }
         let error = await callback.value
-        if isPlayingRequestedTrack || isStale(epoch) { return false }
+        if let error {
+            PlaybackDiagnostics.shared.record("playUri callback error \(error.localizedDescription)")
+        } else {
+            PlaybackDiagnostics.shared.record("playUri callback ok")
+        }
+        if isPlaybackConfirmed || isStale(epoch) { return false }
         if error != nil {
             advance(.playCallbackFailed)
             return true
@@ -473,20 +503,20 @@ final class SpotifyRemote: ObservableObject {
                 phase = .issuingPlay
                 // Wake may already have started the URI. Still issue play so this scan owns the track.
                 let callbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
-                let playingAfterRetry = isPlayingRequestedTrack
-                let playingAfterWait = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
-                if playingAfterRetry || playingAfterWait {
-                    return
-                }
-                if !callbackFailed, lastObservation == nil {
+                let playingAfterRetry = isPlaybackConfirmed
+                let playingAfterWait = await waitForPlaybackStarted(
+                    uri,
+                    timeoutSeconds: callbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
+                )
+                if playingAfterRetry || playingAfterWait || !callbackFailed {
                     return
                 }
             }
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
         }
 
-        let playingNow = isPlayingRequestedTrack
-        let playingLater = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+        let playingNow = isPlaybackConfirmed
+        let playingLater = await waitForPlaybackStarted(uri, timeoutSeconds: timing.failureWindowSeconds)
         if playingNow || playingLater {
             return
         }
@@ -517,20 +547,28 @@ final class SpotifyRemote: ObservableObject {
     }
 
     private func waitForRequestedTrack(_ uri: String, timeoutSeconds: Double) async -> Bool {
+        await waitForPlaybackStarted(uri, timeoutSeconds: timeoutSeconds)
+    }
+
+    private func waitForPlaybackStarted(_ uri: String, timeoutSeconds: Double) async -> Bool {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
-            if PlaybackReconciler.confirm(requestedURI: uri, observation: lastObservation) == .requestedTrackPlaying {
-                return true
-            }
+            if isPlaybackStarted(uri) { return true }
             if let observation = await transport.fetchPlayerState() {
                 apply(observation)
-                if PlaybackReconciler.confirm(requestedURI: uri, observation: lastObservation) == .requestedTrackPlaying {
-                    return true
-                }
+                if isPlaybackStarted(uri) { return true }
             }
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
         }
-        return PlaybackReconciler.confirm(requestedURI: uri, observation: lastObservation) == .requestedTrackPlaying
+        return isPlaybackStarted(uri)
+    }
+
+    private func isPlaybackStarted(_ uri: String) -> Bool {
+        sawPlayingState || PlaybackReconciler.playbackStarted(
+            requestedURI: uri,
+            observation: lastObservation,
+            trackURIBeforePlay: trackURIBeforePlay
+        )
     }
 
     private func handleConnected() {
@@ -562,24 +600,31 @@ final class SpotifyRemote: ObservableObject {
 
     private func apply(_ observation: PlaybackObservation, serial: Int? = nil) {
         if let serial, serial != commandSerial { return }
-        if let requestedTrackURI,
-           let requested = PlaybackReconciler.trackID(from: requestedTrackURI),
-           let observed = PlaybackReconciler.trackID(from: observation.trackURI),
-           requested != observed {
-            // A late sample for the previous card must not replace the song that was just scanned.
-            return
-        }
-        if !commandSettled, observation.isPaused != expectPaused { return }
-        if observation.isPaused == expectPaused {
+        PlaybackDiagnostics.shared.record(
+            "playerState uri=\(observation.trackURI) paused=\(observation.isPaused) pos=\(observation.positionMs) dur=\(observation.durationMs)"
+        )
+        // Duration and position come from the current player state even when Spotify relinks the URI.
+        let started = requestedTrackURI.map {
+            PlaybackReconciler.playbackStarted(
+                requestedURI: $0,
+                observation: observation,
+                trackURIBeforePlay: trackURIBeforePlay
+            )
+        } ?? false
+        if started {
+            sawPlayingState = true
             commandSettled = true
         }
         lastObservation = observation
+        let pausedForUI = expectPaused
+        let duration = observation.durationMs > 0 ? observation.durationMs : snapshot.durationMs
+        let position = observation.positionMs > 0 || observation.durationMs > 0 ? observation.positionMs : snapshot.progressMs
         snapshot = HiddenPlayerLogic.snapshot(
-            isPaused: observation.isPaused,
-            positionMs: observation.positionMs,
-            durationMs: observation.durationMs
+            isPaused: pausedForUI,
+            positionMs: max(0, position),
+            durationMs: max(0, duration)
         )
-        if isPlayingRequestedTrack, playInFlight, !expectPaused {
+        if started, playInFlight, !expectPaused {
             markConfirmed(playEpoch)
         }
     }

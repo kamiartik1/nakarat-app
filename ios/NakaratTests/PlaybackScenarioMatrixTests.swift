@@ -330,6 +330,78 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         XCTAssertNil(session.model.error)
     }
 
+    func testRelinkedTrackURIStillShowsDurationAndKeepsPlaying() async throws {
+        let session = makeSession(killed: false)
+        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        session.fake.connect()
+        try await waitUntilConnected(session.fake)
+        session.model.screen = .scanner
+        session.model.handleScan(url(trackA))
+        try await waitUntil(timeout: 4) {
+            session.model.screen == .player
+                && session.model.player.isPlaying
+                && session.model.player.durationMs == 208_000
+                && session.model.error == nil
+        }
+        XCTAssertTrue(session.model.player.isPlaying)
+        XCTAssertEqual(session.model.player.durationMs, 208_000)
+        XCTAssertEqual(HiddenPlayerLogic.formatTime(session.model.player.durationMs), "3:28")
+        XCTAssertNil(session.model.error)
+        try await Task.sleep(nanoseconds: 1_400_000_000)
+        XCTAssertTrue(session.model.player.isPlaying)
+        XCTAssertNil(session.model.error)
+        XCTAssertGreaterThan(session.model.player.progressMs, 0)
+    }
+
+    func testDelayedDurationIsAppliedWhenItArrives() async throws {
+        let session = makeSession(killed: false)
+        session.fake.durationDelayNanoseconds = 400_000_000
+        session.fake.connect()
+        try await waitUntilConnected(session.fake)
+        session.model.screen = .scanner
+        session.model.handleScan(url(trackA))
+        try await waitUntil(timeout: 4) { session.model.player.durationMs == 208_000 }
+        XCTAssertEqual(session.model.player.durationMs, 208_000)
+        XCTAssertTrue(session.model.player.isPlaying)
+        XCTAssertNil(session.model.error)
+    }
+
+    func testBriefPausedStateAfterPlayDoesNotPauseOrShowError() async throws {
+        let session = makeSession(killed: false)
+        session.fake.pausedAfterPlayNanoseconds = 250_000_000
+        session.fake.connect()
+        try await waitUntilConnected(session.fake)
+        session.model.screen = .scanner
+        session.model.handleScan(url(trackA))
+        try await waitUntilPlaying(session)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(session.model.player.isPlaying)
+        XCTAssertNil(session.model.error)
+        XCTAssertEqual(session.fake.pauseCount, 0)
+    }
+
+    func testPreviousTrackStateBeforeRelinkedPlayStillConfirms() async throws {
+        let session = try await playingSession()
+        session.model.leavePlayer(to: .scanner)
+        session.fake.emitPreviousTrackFirst = true
+        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
+        session.model.handleScan(url(trackB))
+        try await waitUntil(timeout: 4) {
+            session.model.player.isPlaying && session.model.player.durationMs == 208_000 && session.model.error == nil
+        }
+        XCTAssertEqual(session.fake.playURIs.last, "spotify:track:\(trackB)")
+        XCTAssertTrue(session.model.player.isPlaying)
+        XCTAssertNil(session.model.error)
+    }
+
+    func testScannerClearsPlaybackErrorBanner() async throws {
+        let session = try await playingSession()
+        session.model.error = .playback
+        session.model.leavePlayer(to: .scanner)
+        XCTAssertEqual(session.model.screen, .scanner)
+        XCTAssertNil(session.model.error)
+    }
+
     func testSubscribeHappensOncePerConnection() async throws {
         let session = try await playingSession()
         let first = session.fake.subscribeCount
