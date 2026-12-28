@@ -6,7 +6,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.nakarat.beta.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -105,24 +114,25 @@ fun NakaratLogo(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = "NAKARAT",
-            color = PrimaryText,
-            fontFamily = Poppins,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = if (compact) 28.sp else 42.sp,
-            letterSpacing = if (compact) 4.sp else 6.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier
-                .width(if (compact) 42.dp else 52.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(50))
-                .background(NakaratCrimson),
-        )
-    }
+    Image(
+        painter = painterResource(R.drawable.logo_lockup_stacked_dark),
+        contentDescription = "NAKARAT",
+        modifier = modifier.width(if (compact) 156.dp else 196.dp),
+        contentScale = ContentScale.Fit,
+    )
+}
+
+@Composable
+fun BrandIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 240.dp,
+) {
+    Image(
+        painter = painterResource(R.drawable.logo_icon_dark),
+        contentDescription = "NAKARAT",
+        modifier = modifier.size(size),
+        contentScale = ContentScale.Fit,
+    )
 }
 
 @Composable
@@ -256,16 +266,24 @@ fun VinylRecord(
     goldRings: Boolean = false,
     label: @Composable BoxScope.() -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "vinyl")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "spin",
-    )
+    var heldAngle by remember { mutableFloatStateOf(0f) }
+    var rotation by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(spinning) {
+        if (!spinning) {
+            heldAngle = rotation
+            return@LaunchedEffect
+        }
+        val started = android.os.SystemClock.elapsedRealtime()
+        val base = heldAngle
+        while (true) {
+            withFrameNanos { }
+            rotation = com.nakarat.beta.player.VinylSpin.angle(
+                base = base,
+                spinning = true,
+                elapsedMs = android.os.SystemClock.elapsedRealtime() - started,
+            )
+        }
+    }
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -273,7 +291,7 @@ fun VinylRecord(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .rotate(if (spinning) rotation else 0f),
+                .rotate(rotation),
         ) {
             val radius = this.size.minDimension / 2f
             drawCircle(VinylBlack, radius)
@@ -304,6 +322,12 @@ fun VinylRecord(
                     style = Stroke(width = 2.4f),
                 )
             }
+            drawRoundRect(
+                color = WarmAmber.copy(alpha = 0.92f),
+                topLeft = Offset(this.size.width / 2f - 4f, radius * 0.08f),
+                size = Size(8f, 20f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+            )
         }
         Box(
             modifier = Modifier

@@ -1,7 +1,9 @@
 package com.nakarat.beta
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -11,17 +13,23 @@ import com.nakarat.beta.data.AppLanguage
 import com.nakarat.beta.data.AppPreferences
 import com.nakarat.beta.data.AppSettings
 import com.nakarat.beta.data.GameMode
-import com.nakarat.beta.data.PlaybackSnapshot
 import com.nakarat.beta.data.ScanError
+import com.nakarat.beta.player.HiddenPlayerLogic
+import com.nakarat.beta.player.ScanPlaybackController
+import com.nakarat.beta.player.ScanScreen
 import com.nakarat.beta.qr.QrTrackParser
 import com.nakarat.beta.qr.ScanDebouncer
 import com.nakarat.beta.qr.ShortUrlResolver
-import com.nakarat.beta.spotify.Pkce
-import com.nakarat.beta.spotify.PlayerResult
-import com.nakarat.beta.spotify.SpotifyAuthManager
-import com.nakarat.beta.spotify.SpotifyPlayer
+import com.nakarat.beta.spotify.PlaybackDiagnostics
+import com.nakarat.beta.spotify.SpotifyAppRemoteTransport
+import com.nakarat.beta.spotify.SpotifyConfig
+import com.nakarat.beta.spotify.SpotifyRemote
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,8 +39,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -46,22 +52,36 @@ data class PlayerUiState(
 
 data class SessionUiState(
     val resolvingScan: Boolean = false,
+    val scanConfirmed: Boolean = false,
     val scanError: ScanError? = null,
     val authInProgress: Boolean = false,
     val authError: Boolean = false,
+    val authFailure: com.nakarat.beta.spotify.SpotifyAuthFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC,
     val player: PlayerUiState = PlayerUiState(),
     val showNoDevice: Boolean = false,
     val authCompletedTick: Int = 0,
+    val playerError: ScanError? = null,
 )
 
 class NakaratViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = AppPreferences(application)
-    private val auth = SpotifyAuthManager()
-    private val player = SpotifyPlayer()
     private val resolver = ShortUrlResolver()
     val scanDebouncer = ScanDebouncer()
-    private val authMutex = Mutex()
-    private val playMutex = Mutex()
+    private val transport = SpotifyAppRemoteTransport(application)
+    val spotify = SpotifyRemote(
+        transport = transport,
+        persistToken = { token ->
+            viewModelScope.launch {
+                if (token.isNullOrBlank()) prefs.disconnectSpotify()
+                else prefs.saveTokens(token, "", System.currentTimeMillis() + 3_600_000L)
+            }
+        },
+    )
+    private val scanController = ScanPlaybackController(
+        remote = spotify,
+        debouncer = scanDebouncer,
+        resolveTrackId = { raw -> resolveTrackId(raw) },
+    )
 
     val settings: StateFlow<AppSettings> = prefs.settings.stateIn(
         viewModelScope,
@@ -80,16 +100,63 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             prefs.settings.collect { loaded ->
                 if (_bootSettings.value == null) {
                     _bootSettings.value = loaded
+                    if (loaded.accessToken.isNotBlank()) {
+                        spotify.applyToken(loaded.accessToken)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            spotify.snapshot.collect { snapshot ->
+                if (settings.value.usesDemoPlayback) return@collect
+                if (scanController.screen != ScanScreen.PLAYER && _session.value.player == PlayerUiState()) {
+                    return@collect
+                }
+                _session.update {
+                    it.copy(
+                        player = it.player.copy(
+                            isPlaying = snapshot.isPlaying,
+                            progressMs = snapshot.progressMs.toLong(),
+                            durationMs = snapshot.durationMs.toLong(),
+                            demo = false,
+                            busy = false,
+                        ),
+                        playerError = if (requestedTrackConfirmedPlaying()) {
+                            null
+                        } else {
+                            it.playerError
+                        },
+                    )
+                }
+                if (requestedTrackConfirmedPlaying()) {
+                    scanController.syncFromRemote()
+                    startProgressLoop()
+                }
+            }
+        }
+        NakaratApplication.foregroundListener = { foreground ->
+            if (foreground) appBecameActive() else appWentBackground()
+        }
+        viewModelScope.launch {
+            spotify.isAuthorized.collect { authorized ->
+                if (authorized && !_session.value.authInProgress) {
+                    // Keep settings in sync after App Remote authorization.
                 }
             }
         }
     }
 
+    var rulesBrowseActive = false
+        private set
+    var lastOpenedRulesURL: String? = null
+        private set
     private var currentTrackId: String? = null
     private var progressJob: Job? = null
     private var previewJob: Job? = null
-    private var lastHandledAuthCode: String? = null
+    private var scanJob: Job? = null
+    private var playGeneration = 0
     private var lastPlayRequestTrackId: String? = null
+    private var playNowInFlight = false
 
     fun setLanguage(language: AppLanguage) = viewModelScope.launch { prefs.setLanguage(language) }
     fun setRegion(region: String) = viewModelScope.launch { prefs.setRegion(region) }
@@ -97,119 +164,296 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     fun setGameMode(mode: GameMode) = viewModelScope.launch { prefs.setGameMode(mode) }
     fun completeOnboarding() = viewModelScope.launch { prefs.setOnboardingComplete(true) }
 
-    fun saveClientId(clientId: String) = viewModelScope.launch {
-        prefs.setSpotifyClientId(clientId.ifBlank { com.nakarat.beta.data.DEFAULT_SPOTIFY_CLIENT_ID })
+    fun disconnectSpotify() = viewModelScope.launch {
+        spotify.disconnectUser()
+        prefs.disconnectSpotify()
+        prefs.setDemoMode(false)
     }
 
-    fun disconnectSpotify() = viewModelScope.launch { prefs.disconnectSpotify() }
-
     fun clearScanError() {
-        _session.update { it.copy(scanError = null, showNoDevice = false) }
+        _session.update { it.copy(scanError = null, showNoDevice = false, playerError = null) }
         scanDebouncer.release()
     }
 
     fun clearAuthError() {
-        _session.update { it.copy(authError = false) }
+        _session.update { it.copy(authError = false, authFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC) }
     }
 
-    suspend fun prepareSpotifyAuthUrl(): String? {
-        val clientId = settings.value.spotifyClientId.trim()
-        if (clientId.isBlank()) {
-            _session.update { it.copy(authError = true) }
-            return null
+    fun startSpotifyAuthorization(activity: Activity) {
+        val installed = com.spotify.android.appremote.api.SpotifyAppRemote.isSpotifyInstalled(activity)
+        if (!installed) {
+            recordAuthFailure("spotify_not_installed", installed = false)
+            return
         }
-        if (!isOnline()) {
-            _session.update { it.copy(scanError = ScanError.OFFLINE) }
-            return null
-        }
-        val verifier = Pkce.generateVerifier()
-        prefs.savePkceVerifier(verifier)
         _session.update { it.copy(authInProgress = true, authError = false) }
-        return auth.buildAuthorizeUrl(clientId, Pkce.challengeS256(verifier))
+        val request = AuthorizationRequest.Builder(
+            SpotifyConfig.CLIENT_ID,
+            AuthorizationResponse.Type.TOKEN,
+            SpotifyConfig.REDIRECT_URI,
+        )
+            .setScopes(SpotifyConfig.APP_REMOTE_SCOPES)
+            .build()
+        AuthorizationClient.openLoginActivity(activity, SpotifyConfig.AUTH_REQUEST_CODE, request)
+    }
+
+    fun handleAuthorizationResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != SpotifyConfig.AUTH_REQUEST_CODE) return
+        val response = AuthorizationClient.getResponse(resultCode, data)
+        when (response.type) {
+            AuthorizationResponse.Type.TOKEN -> {
+                val token = response.accessToken
+                if (token.isNullOrBlank()) {
+                    recordAuthFailure(response.error ?: "empty_token")
+                    return
+                }
+                viewModelScope.launch { finishAuthorization(token) }
+            }
+            AuthorizationResponse.Type.ERROR -> {
+                recordAuthFailure(response.error)
+            }
+            else -> {
+                _session.update { it.copy(authInProgress = false) }
+            }
+        }
     }
 
     fun handleAuthRedirect(uri: Uri?) {
         if (uri == null) return
         if (uri.scheme != "nakarat" || uri.host != "callback") return
-        val error = uri.getQueryParameter("error")
-        val code = uri.getQueryParameter("code")
-        if (!error.isNullOrBlank()) {
-            _session.update { it.copy(authInProgress = false, authError = true) }
+        spotify.handleOpenURI(uri.toString())
+        val response = runCatching { AuthorizationResponse.fromUri(uri) }.getOrNull()
+        if (response?.type == AuthorizationResponse.Type.TOKEN && !response.accessToken.isNullOrBlank()) {
+            viewModelScope.launch { finishAuthorization(response.accessToken) }
             return
         }
-        if (code.isNullOrBlank()) return
-        if (code == lastHandledAuthCode) return
-        lastHandledAuthCode = code
-        viewModelScope.launch { exchangeAuthCode(code) }
+        val token = transport.accessToken(uri.toString())
+        if (!token.isNullOrBlank()) {
+            viewModelScope.launch { finishAuthorization(token) }
+            return
+        }
+        if (response?.type == AuthorizationResponse.Type.ERROR || transport.authorizationFailed(uri.toString())) {
+            val detail = response?.error
+                ?: uri.getQueryParameter("error")
+                ?: uri.fragment
+            recordAuthFailure(detail)
+        }
     }
 
-    private suspend fun exchangeAuthCode(code: String) {
-        authMutex.withLock {
-            _session.update { it.copy(authInProgress = true, authError = false) }
-            try {
-                val verifier = prefs.readPkceVerifier()
-                val clientId = settings.value.spotifyClientId
-                if (verifier.isNullOrBlank() || clientId.isBlank()) {
-                    _session.update { it.copy(authInProgress = false, authError = true) }
-                    return
-                }
-                val tokens = withContext(Dispatchers.IO) {
-                    auth.exchangeCode(clientId, code, verifier)
-                }
-                val displayName = withContext(Dispatchers.IO) {
-                    runCatching { auth.fetchDisplayName(tokens.accessToken) }.getOrNull()
-                }
-                prefs.saveTokens(
-                    accessToken = tokens.accessToken,
-                    refreshToken = tokens.refreshToken,
-                    expiryEpochMs = System.currentTimeMillis() + tokens.expiresInSec * 1000L,
-                    displayName = displayName,
-                )
-                prefs.setDemoMode(false)
-                prefs.clearPkceVerifier()
-                _session.update {
-                    it.copy(
-                        authInProgress = false,
-                        authError = false,
-                        authCompletedTick = it.authCompletedTick + 1,
-                    )
-                }
-            } catch (_: IOException) {
-                _session.update { it.copy(authInProgress = false, scanError = ScanError.OFFLINE) }
-            } catch (_: Exception) {
-                _session.update { it.copy(authInProgress = false, authError = true) }
+    fun appBecameActive() {
+        spotify.appBecameActive()
+        viewModelScope.launch {
+            runCatching { spotify.refreshSnapshot() }
+            spotify.tickProgress()
+            scanController.syncFromRemote()
+            if (requestedTrackConfirmedPlaying()) {
+                _session.update { it.copy(playerError = null) }
+            }
+            if (_session.value.player.isPlaying && !_session.value.player.demo) {
+                startProgressLoop()
             }
         }
     }
 
-    fun onQrScanned(raw: String, onReady: () -> Unit) {
-        if (!scanDebouncer.tryAcquire(raw)) return
+    /// Şimdi Oyna returns to the hidden player when Spotify still has a loaded track.
+    /// Otherwise it opens the camera. This never plays, pauses, seeks, or reloads.
+    fun playNow(onPlayer: () -> Unit, onScanner: () -> Unit) {
+        if (playNowInFlight) return
+        playNowInFlight = true
         viewModelScope.launch {
-            _session.update { it.copy(resolvingScan = true, scanError = null, showNoDevice = false) }
             try {
-                val trackId = resolveTrackId(raw)
-                if (trackId == null) {
-                    val error = if (QrTrackParser.isNakaratShortUrl(raw)) {
-                        ScanError.SHORT_URL_FAILED
-                    } else {
-                        ScanError.UNREADABLE
-                    }
-                    _session.update { it.copy(resolvingScan = false, scanError = error) }
-                    scanDebouncer.release()
+                if (settings.value.usesDemoPlayback) {
+                    PlaybackDiagnostics.record("play now route=scanner reason=demo")
+                    onScanner()
                     return@launch
                 }
-                val started = startPlayback(trackId)
-                _session.update { it.copy(resolvingScan = false) }
-                if (started) {
-                    onReady()
+                val reading = spotify.readLivePlayback()
+                PlaybackDiagnostics.record(com.nakarat.beta.player.PlayNowRouting.logLine(reading))
+                if (com.nakarat.beta.player.PlayNowRouting.route(reading) == com.nakarat.beta.player.PlayNowRoute.PLAYER) {
+                    resumeHiddenPlayer(reading)
+                    onPlayer()
                 } else {
-                    scanDebouncer.release()
+                    onScanner()
+                }
+            } finally {
+                playNowInFlight = false
+            }
+        }
+    }
+
+    private fun resumeHiddenPlayer(reading: com.nakarat.beta.player.LivePlaybackReading) {
+        scanController.screen = ScanScreen.PLAYER
+        scanController.syncFromRemote()
+        _session.update {
+            it.copy(
+                player = PlayerUiState(
+                    isPlaying = !reading.isPaused,
+                    progressMs = reading.positionMs.toLong().coerceAtLeast(0L),
+                    durationMs = reading.durationMs.toLong().coerceAtLeast(0L),
+                    demo = false,
+                    busy = false,
+                ),
+                playerError = null,
+                scanError = null,
+            )
+        }
+        if (!reading.isPaused) {
+            startProgressLoop()
+            startPreviewWatchIfNeeded()
+        } else {
+            progressJob?.cancel()
+        }
+    }
+
+    fun openDetailedRules(context: Context) {
+        rulesBrowseActive = true
+        lastOpenedRulesURL = com.nakarat.beta.rules.DetailedRules.URL
+        spotify.holdConnectionForRules(true)
+        com.nakarat.beta.rules.DetailedRules.open(context)
+    }
+
+    fun rulesBrowserReturned() {
+        if (!rulesBrowseActive) return
+        rulesBrowseActive = false
+        spotify.holdConnectionForRules(false)
+    }
+
+    fun appWentBackground() {
+        if (rulesBrowseActive) return
+        spotify.appWentBackground()
+    }
+
+    private suspend fun finishAuthorization(token: String) {
+        spotify.applyToken(token)
+        prefs.saveTokens(
+            accessToken = token,
+            refreshToken = "",
+            expiryEpochMs = System.currentTimeMillis() + 3_600_000L,
+        )
+        prefs.setDemoMode(false)
+        spotify.connectIfPossible()
+        _session.update {
+            it.copy(
+                authInProgress = false,
+                authError = false,
+                authFailure = com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC,
+                authCompletedTick = it.authCompletedTick + 1,
+            )
+        }
+    }
+
+    fun onQrScanned(raw: String, onReady: () -> Unit) {
+        if (scanController.playInFlight || scanController.screen == ScanScreen.PLAYER) return
+        val generation = ++playGeneration
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            scanController.demoMode = settings.value.usesDemoPlayback
+            scanController.screen = ScanScreen.SCANNER
+            _session.update {
+                it.copy(resolvingScan = true, scanConfirmed = false, scanError = null, showNoDevice = false, playerError = null)
+            }
+            try {
+                var accepted = false
+                val playback = async {
+                    scanController.handleScan(raw) {
+                    if (generation != playGeneration) return@handleScan
+                    accepted = true
+                    currentTrackId = scanController.lastTrackId
+                    lastPlayRequestTrackId = scanController.lastTrackId
+                    _session.update {
+                        it.copy(
+                            resolvingScan = false,
+                            scanConfirmed = true,
+                            player = if (settings.value.usesDemoPlayback) {
+                                PlayerUiState(
+                                    isPlaying = true,
+                                    progressMs = 0L,
+                                    durationMs = HiddenPlayerLogic.DEMO_DURATION_MS.toLong(),
+                                    demo = true,
+                                    busy = false,
+                                )
+                            } else {
+                                it.player.copy(
+                                    isPlaying = spotify.snapshot.value.isPlaying,
+                                    progressMs = spotify.snapshot.value.progressMs.toLong(),
+                                    durationMs = spotify.snapshot.value.durationMs.toLong(),
+                                    demo = false,
+                                    busy = true,
+                                )
+                            },
+                        )
+                    }
+                    if (!settings.value.usesDemoPlayback) {
+                        startProgressLoop()
+                    }
+                    }
+                }
+                while (!accepted && playback.isActive) {
+                    delay(10)
+                }
+                if (accepted && generation == playGeneration) {
+                    delay(com.nakarat.beta.player.VinylSpin.SCAN_SUCCESS_MS)
+                    if (generation == playGeneration &&
+                        _session.value.scanError == null &&
+                        scanController.screen == ScanScreen.PLAYER
+                    ) {
+                        onReady()
+                    }
+                }
+                playback.await()
+                _session.update { it.copy(scanConfirmed = false) }
+                if (generation != playGeneration) return@launch
+                val confirmed = requestedTrackConfirmedPlaying()
+                if (confirmed) {
+                    scanController.syncFromRemote()
+                }
+                _session.update {
+                    it.copy(
+                        resolvingScan = false,
+                        scanError = if (scanController.screen == ScanScreen.PLAYER || confirmed) {
+                            null
+                        } else {
+                            scanController.error
+                        },
+                        player = if (scanController.screen == ScanScreen.PLAYER) {
+                            it.player.copy(
+                                isPlaying = scanController.player.isPlaying || confirmed,
+                                progressMs = scanController.player.progressMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.progressMs,
+                                durationMs = scanController.player.durationMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.durationMs,
+                                busy = false,
+                                demo = settings.value.usesDemoPlayback,
+                            )
+                        } else {
+                            it.player
+                        },
+                        playerError = when {
+                            scanController.screen != ScanScreen.PLAYER -> null
+                            confirmed -> null
+                            else -> scanController.error
+                        },
+                    )
+                }
+                if (scanController.screen == ScanScreen.PLAYER && (scanController.error == null || confirmed)) {
+                    if (settings.value.usesDemoPlayback) {
+                        startDemoPlayback()
+                    } else {
+                        startProgressLoop()
+                        startPreviewWatchIfNeeded()
+                    }
                 }
             } catch (_: IOException) {
-                _session.update { it.copy(resolvingScan = false, scanError = ScanError.OFFLINE) }
+                if (generation != playGeneration) return@launch
+                _session.update { it.copy(resolvingScan = false, scanConfirmed = false, scanError = ScanError.OFFLINE) }
                 scanDebouncer.release()
             } catch (_: Exception) {
-                _session.update { it.copy(resolvingScan = false, scanError = ScanError.PLAYBACK_FAILED) }
+                if (generation != playGeneration) return@launch
+                if (requestedTrackConfirmedPlaying()) {
+                    _session.update { it.copy(resolvingScan = false, playerError = null, scanError = null) }
+                    startProgressLoop()
+                    return@launch
+                }
+                _session.update { it.copy(resolvingScan = false, scanConfirmed = false, scanError = ScanError.PLAYBACK_FAILED) }
                 scanDebouncer.release()
             }
         }
@@ -217,60 +461,9 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun resolveTrackId(raw: String): String? {
         QrTrackParser.parseTrackId(raw)?.let { return it }
-        if (!QrTrackParser.isNakaratShortUrl(raw)) return null
+        if (!QrTrackParser.isShortLink(raw)) return null
         if (!isOnline()) throw IOException("offline")
         return withContext(Dispatchers.IO) { resolver.resolveToTrackId(raw) }
-    }
-
-    private suspend fun startPlayback(trackId: String): Boolean = playMutex.withLock {
-        currentTrackId = trackId
-        lastPlayRequestTrackId = trackId
-        val current = settings.value
-        if (current.usesDemoPlayback) {
-            startDemoPlayback()
-            return true
-        }
-        if (!current.isSpotifyConnected) {
-            _session.update { it.copy(scanError = ScanError.NEED_SPOTIFY) }
-            return false
-        }
-        if (!isOnline()) {
-            _session.update { it.copy(scanError = ScanError.OFFLINE) }
-            return false
-        }
-        val token = validAccessToken() ?: run {
-            _session.update { it.copy(scanError = ScanError.SPOTIFY_AUTH) }
-            return false
-        }
-        return when (val result = withAuthRetry(token) { player.playTrack(it, trackId) }) {
-            PlayerResult.Ok -> {
-                _session.update {
-                    it.copy(
-                        player = PlayerUiState(isPlaying = true, demo = false, busy = false),
-                        showNoDevice = false,
-                    )
-                }
-                startProgressLoop()
-                startPreviewWatchIfNeeded()
-                true
-            }
-            PlayerResult.NoDevice -> {
-                _session.update { it.copy(showNoDevice = true, scanError = ScanError.NO_DEVICE) }
-                false
-            }
-            PlayerResult.Unauthorized -> {
-                _session.update { it.copy(scanError = ScanError.SPOTIFY_AUTH) }
-                false
-            }
-            PlayerResult.PremiumRequired -> {
-                _session.update { it.copy(scanError = ScanError.SPOTIFY_PREMIUM) }
-                false
-            }
-            is PlayerResult.Error -> {
-                _session.update { it.copy(scanError = ScanError.PLAYBACK_FAILED) }
-                false
-            }
-        }
     }
 
     fun togglePlayPause() {
@@ -281,22 +474,35 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 if (!playing) startProgressLoop() else progressJob?.cancel()
                 return@launch
             }
-            val token = validAccessToken() ?: run {
-                _session.update { it.copy(scanError = ScanError.SPOTIFY_AUTH) }
-                return@launch
-            }
-            val result = withAuthRetry(token) { access ->
-                if (playing) player.pause(access) else player.resume(access)
-            }
-            when (result) {
-                PlayerResult.Ok -> {
-                    _session.update { it.copy(player = it.player.copy(isPlaying = !playing)) }
-                    if (!playing) startProgressLoop() else progressJob?.cancel()
+            try {
+                if (playing) {
+                    spotify.pause()
+                    _session.update { it.copy(player = it.player.copy(isPlaying = false)) }
+                    progressJob?.cancel()
+                    previewJob?.cancel()
+                } else {
+                    spotify.resume()
+                    val snapshot = spotify.snapshot.value
+                    _session.update {
+                        it.copy(
+                            player = it.player.copy(
+                                isPlaying = snapshot.isPlaying,
+                                progressMs = snapshot.progressMs.toLong(),
+                                durationMs = snapshot.durationMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.durationMs,
+                            ),
+                            playerError = null,
+                        )
+                    }
+                    startProgressLoop()
+                    startPreviewWatchIfNeeded()
                 }
-                PlayerResult.NoDevice -> _session.update { it.copy(showNoDevice = true, scanError = ScanError.NO_DEVICE) }
-                PlayerResult.Unauthorized -> _session.update { it.copy(scanError = ScanError.SPOTIFY_AUTH) }
-                PlayerResult.PremiumRequired -> _session.update { it.copy(scanError = ScanError.SPOTIFY_PREMIUM) }
-                is PlayerResult.Error -> _session.update { it.copy(scanError = ScanError.PLAYBACK_FAILED) }
+            } catch (_: Exception) {
+                if (requestedTrackConfirmedPlaying()) {
+                    _session.update { it.copy(playerError = null) }
+                } else {
+                    _session.update { it.copy(playerError = ScanError.PLAYBACK_FAILED) }
+                }
             }
         }
     }
@@ -310,41 +516,59 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 startProgressLoop()
                 return@launch
             }
-            val trackId = currentTrackId ?: return@launch
-            val token = validAccessToken() ?: return@launch
-            val result = withAuthRetry(token) { player.restart(it) }
-            if (result != PlayerResult.Ok) {
-                withAuthRetry(token) { player.playTrack(it, trackId) }
+            try {
+                spotify.restart()
+                _session.update { it.copy(player = it.player.copy(isPlaying = true, progressMs = 0L)) }
+                startProgressLoop()
+                startPreviewWatchIfNeeded()
+            } catch (_: Exception) {
+                val trackId = currentTrackId ?: return@launch
+                runCatching { spotify.play(trackId) }
             }
-            _session.update { it.copy(player = it.player.copy(isPlaying = true, progressMs = 0L)) }
-            startProgressLoop()
-            startPreviewWatchIfNeeded()
         }
     }
 
     fun retryLastTrack(onReady: () -> Unit) {
         val trackId = lastPlayRequestTrackId ?: return
         viewModelScope.launch {
-            _session.update { it.copy(scanError = null, showNoDevice = false, resolvingScan = true) }
-            val started = startPlayback(trackId)
-            _session.update { it.copy(resolvingScan = false) }
-            if (started) onReady()
+            _session.update { it.copy(scanError = null, showNoDevice = false, playerError = null, resolvingScan = true) }
+            try {
+                spotify.play(trackId)
+                _session.update {
+                    it.copy(
+                        resolvingScan = false,
+                        player = it.player.copy(isPlaying = true, busy = false),
+                    )
+                }
+                startProgressLoop()
+                startPreviewWatchIfNeeded()
+                onReady()
+            } catch (_: Exception) {
+                if (spotify.confirmRequestedTrackPlaying(trackId) || requestedTrackConfirmedPlaying()) {
+                    _session.update {
+                        it.copy(resolvingScan = false, player = it.player.copy(isPlaying = true), playerError = null)
+                    }
+                    startProgressLoop()
+                    onReady()
+                    return@launch
+                }
+                _session.update {
+                    it.copy(resolvingScan = false, playerError = ScanError.PLAYBACK_FAILED)
+                }
+            }
         }
     }
 
     fun leavePlayer() {
+        playGeneration += 1
+        scanJob?.cancel()
+        scanJob = null
         progressJob?.cancel()
         previewJob?.cancel()
         scanDebouncer.reset()
-        if (!_session.value.player.demo && settings.value.isSpotifyConnected) {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
-                    val token = settings.value.accessToken
-                    if (token.isNotBlank()) player.pause(token)
-                }
-            }
-        }
-        _session.update { it.copy(player = PlayerUiState()) }
+        scanController.leavePlayer(toScanner = true)
+        _session.update { it.copy(player = PlayerUiState(), playerError = null, scanError = null) }
+        PlaybackDiagnostics.record("error banner cleared: scanner opened")
     }
 
     private fun startDemoPlayback() {
@@ -353,7 +577,7 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 player = PlayerUiState(
                     isPlaying = true,
                     progressMs = 0L,
-                    durationMs = 208_000L,
+                    durationMs = HiddenPlayerLogic.DEMO_DURATION_MS.toLong(),
                     demo = true,
                 ),
             )
@@ -363,40 +587,45 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun startProgressLoop() {
-        progressJob?.cancel()
+        if (progressJob?.isActive == true) return
         progressJob = viewModelScope.launch {
+            var ticks = 0
             while (isActive && _session.value.player.isPlaying) {
-                delay(500)
+                delay(250)
+                ticks += 1
                 if (_session.value.player.demo) {
                     _session.update { state ->
-                        val next = (state.player.progressMs + 500).coerceAtMost(state.player.durationMs)
-                        state.copy(player = state.player.copy(progressMs = next))
+                        val next = HiddenPlayerLogic.tickDemo(
+                            progressMs = state.player.progressMs.toInt(),
+                            durationMs = state.player.durationMs.toInt(),
+                            stepMs = 250,
+                        )
+                        state.copy(player = state.player.copy(progressMs = next.toLong()))
                     }
                 } else {
-                    val token = settings.value.accessToken
-                    if (token.isBlank()) continue
-                    val snapshot = withContext(Dispatchers.IO) {
-                        runCatching { player.currentlyPlaying(token) }.getOrNull()
+                    spotify.tickProgress()
+                    if (ticks % 4 == 0) {
+                        runCatching { spotify.refreshSnapshot() }
                     }
-                    if (snapshot != null) {
-                        applySnapshot(snapshot)
+                    val snapshot = spotify.snapshot.value
+                    _session.update { state ->
+                        state.copy(
+                            player = state.player.copy(
+                                isPlaying = snapshot.isPlaying,
+                                progressMs = snapshot.progressMs.toLong(),
+                                durationMs = snapshot.durationMs.toLong().takeIf { it > 0 }
+                                    ?: state.player.durationMs,
+                            ),
+                            playerError = if (requestedTrackConfirmedPlaying()) null else state.playerError,
+                        )
                     }
                 }
             }
         }
     }
 
-    private fun applySnapshot(snapshot: PlaybackSnapshot) {
-        _session.update {
-            it.copy(
-                player = it.player.copy(
-                    isPlaying = snapshot.isPlaying,
-                    progressMs = snapshot.progressMs,
-                    durationMs = snapshot.durationMs.takeIf { d -> d > 0 } ?: it.player.durationMs,
-                ),
-            )
-        }
-    }
+    private fun requestedTrackConfirmedPlaying(): Boolean =
+        spotify.isPlayingRequestedTrack || spotify.hasConfirmedPlayback
 
     private fun startPreviewWatchIfNeeded() {
         previewJob?.cancel()
@@ -409,66 +638,35 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun validAccessToken(): String? {
-        val current = settings.value
-        val now = System.currentTimeMillis()
-        if (current.accessToken.isNotBlank() && current.tokenExpiryEpochMs - 30_000 > now) {
-            return current.accessToken
+    fun openSpotifyStore() {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.spotify.music")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (current.refreshToken.isBlank() || current.spotifyClientId.isBlank()) {
-            return current.accessToken.takeIf { it.isNotBlank() }
+        val web = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=com.spotify.music"),
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val app = getApplication<Application>()
+        val launch: () -> Unit = {
+            runCatching { app.startActivity(market) }.onFailure { runCatching { app.startActivity(web) } }
         }
-        return try {
-            val refreshed = withContext(Dispatchers.IO) {
-                auth.refresh(current.spotifyClientId, current.refreshToken)
-            }
-            prefs.saveTokens(
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken.ifBlank { current.refreshToken },
-                expiryEpochMs = System.currentTimeMillis() + refreshed.expiresInSec * 1000L,
-            )
-            refreshed.accessToken
-        } catch (_: IOException) {
-            _session.update { it.copy(scanError = ScanError.OFFLINE) }
-            null
-        } catch (_: Exception) {
-            null
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            launch()
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post(launch)
         }
     }
 
-    private suspend fun withAuthRetry(
-        token: String,
-        block: (String) -> PlayerResult,
-    ): PlayerResult {
-        return try {
-            val first = withContext(Dispatchers.IO) { block(token) }
-            if (first != PlayerResult.Unauthorized) return first
-            val refreshed = forceRefreshAccessToken() ?: return PlayerResult.Unauthorized
-            withContext(Dispatchers.IO) { block(refreshed) }
-        } catch (_: IOException) {
-            _session.update { it.copy(scanError = ScanError.OFFLINE) }
-            PlayerResult.Error(-1, "offline")
-        }
-    }
-
-    private suspend fun forceRefreshAccessToken(): String? {
-        val current = settings.value
-        if (current.refreshToken.isBlank() || current.spotifyClientId.isBlank()) return null
-        return try {
-            val refreshed = withContext(Dispatchers.IO) {
-                auth.refresh(current.spotifyClientId, current.refreshToken)
-            }
-            prefs.saveTokens(
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken.ifBlank { current.refreshToken },
-                expiryEpochMs = System.currentTimeMillis() + refreshed.expiresInSec * 1000L,
+    private fun recordAuthFailure(raw: String?, installed: Boolean = true) {
+        val detail = raw?.trim().orEmpty().ifBlank { "unknown" }
+        PlaybackDiagnostics.record("auth error $detail")
+        val failure = com.nakarat.beta.spotify.SpotifyAuthErrorMapper.classify(detail, installed)
+        _session.update {
+            it.copy(
+                authInProgress = false,
+                authError = true,
+                authFailure = failure,
             )
-            refreshed.accessToken
-        } catch (_: IOException) {
-            _session.update { it.copy(scanError = ScanError.OFFLINE) }
-            null
-        } catch (_: Exception) {
-            null
         }
     }
 

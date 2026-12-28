@@ -2,14 +2,19 @@ package com.nakarat.beta.qr
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 class ShortUrlResolver(
     private val client: OkHttpClient = defaultClient(),
+    private val extraAllowedHosts: Set<String> = emptySet(),
 ) {
     fun resolveToTrackId(rawUrl: String): String? {
         var current = rawUrl.trim()
         QrTrackParser.parseTrackId(current)?.let { return it }
+        if (!QrTrackParser.isShortLink(current) && !QrTrackParser.isAllowedRedirect(current, extraAllowedHosts)) {
+            return null
+        }
 
         repeat(MAX_HOPS) {
             val request = Request.Builder()
@@ -23,18 +28,17 @@ class ShortUrlResolver(
                 val location = response.header("Location")
                 if (response.code in 300..399) {
                     if (location.isNullOrBlank()) return null
-                    QrTrackParser.extractTrackIdFromRedirectLocation(location, current)?.let { return it }
-                    current = QrTrackParser.resolveAgainst(current, location)
-                    QrTrackParser.parseTrackId(current)?.let { return it }
+                    val resolved = QrTrackParser.resolveAgainst(current, location)
+                    if (!QrTrackParser.isAllowedRedirect(resolved, extraAllowedHosts)) return null
+                    QrTrackParser.parseTrackId(resolved)?.let { return it }
+                    current = resolved
                     return@repeat
                 }
 
-                QrTrackParser.parseTrackId(response.request.url.toString())?.let { return it }
-                if (!location.isNullOrBlank()) {
-                    QrTrackParser.extractTrackIdFromRedirectLocation(location, current)?.let { return it }
+                val finalUrl = response.request.url.toString()
+                if (QrTrackParser.isAllowedRedirect(finalUrl, extraAllowedHosts)) {
+                    QrTrackParser.parseTrackId(finalUrl)?.let { return it }
                 }
-                val body = response.body?.string().orEmpty()
-                QrTrackParser.parseTrackId(body)?.let { return it }
                 return null
             }
         }
@@ -43,6 +47,8 @@ class ShortUrlResolver(
 
     companion object {
         private const val MAX_HOPS = 10
+
+        fun hostOf(url: String): String? = runCatching { URI(url).host?.lowercase() }.getOrNull()
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .followRedirects(false)

@@ -45,8 +45,21 @@ class QrTrackParserTest {
     }
 
     @Test
+    fun rejectsEmbeddedAndShortIds() {
+        assertNull(QrTrackParser.parseTrackId("see spotify:track:$trackId please"))
+        assertNull(QrTrackParser.parseTrackId("https://evil.example/redirect?u=https://open.spotify.com/track/$trackId"))
+        assertNull(QrTrackParser.parseTrackId("track01xxxxxxxxxxxx"))
+        assertNull(QrTrackParser.parseTrackId("spotify:track:track01xxxxxxxxxxxx"))
+        assertNull(QrTrackParser.parseTrackId("https://open.spotify.com/track/track01xxxxxxxxxxxx"))
+        assertFalse(QrTrackParser.isAllowedRedirect("https://evil.example/track/$trackId"))
+        assertTrue(QrTrackParser.isAllowedRedirect("https://open.spotify.com/track/$trackId"))
+        assertTrue(QrTrackParser.isAllowedRedirect("https://nakarat.s.gy/Ab12"))
+    }
+
+    @Test
     fun detectsNakaratShortUrl() {
         assertTrue(QrTrackParser.isNakaratShortUrl("https://nakarat.s.gy/Ab12"))
+        assertTrue(QrTrackParser.isShortLink("https://spotify.link/abc123"))
         assertFalse(QrTrackParser.isNakaratShortUrl("https://open.spotify.com/track/$trackId"))
     }
 

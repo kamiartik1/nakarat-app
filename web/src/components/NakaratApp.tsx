@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
+import { openDetailedRules } from "@/lib/rules";
 import { parseQrPayload } from "@/lib/qr";
 import {
   beginSpotifyLogin,
@@ -485,9 +486,14 @@ export function NakaratApp() {
             </article>
           </div>
           <div className="spacer" />
-          <button className="btn btn-primary" onClick={() => setScreen(isOnboarded() ? "home" : "spotify")}>
-            {copy.continue}
-          </button>
+          <div className="stack">
+            <button className="btn btn-secondary" data-testid="rules-full" onClick={() => openDetailedRules()}>
+              {copy.readFullRules}
+            </button>
+            <button className="btn btn-primary" onClick={() => setScreen(isOnboarded() ? "home" : "spotify")}>
+              {copy.continue}
+            </button>
+          </div>
         </section>
       )}
 
@@ -601,6 +607,14 @@ export function NakaratApp() {
             >
               {copy.homePlay}
             </button>
+            <button
+              className="rules-help"
+              data-testid="home-rules-link"
+              aria-label={copy.homeRulesLink}
+              onClick={() => openDetailedRules()}
+            >
+              ?
+            </button>
             <div className="home-row">
               <button className="btn btn-secondary" onClick={() => setScreen("rules")}>
                 {copy.homeRules}
@@ -661,6 +675,10 @@ export function NakaratApp() {
             >
               <span className="locale-label">{copy.language}</span>
               <strong>{lang === "tr" ? copy.turkish : copy.english}</strong>
+            </button>
+            <button className="card locale-row" data-testid="settings-full-rules" onClick={() => openDetailedRules()}>
+              <span className="locale-label">{copy.fullRules}</span>
+              <span className="chevron" aria-hidden="true">↗</span>
             </button>
             <div className="card">
               <strong>{copy.homeTipsTitle}</strong>
@@ -729,6 +747,14 @@ export function NakaratApp() {
               <span className="dot" />
               {playing ? copy.hiddenPlaying : copy.hiddenPaused}
             </div>
+            <button
+              className="rules-help rules-help-player"
+              data-testid="player-rules"
+              aria-label={copy.homeRulesLink}
+              onClick={() => openDetailedRules()}
+            >
+              ?
+            </button>
           </div>
           <Vinyl spinning={playing} variant="player">
             <button

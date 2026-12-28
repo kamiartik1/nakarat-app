@@ -1,12 +1,10 @@
 package com.nakarat.beta.ui
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,15 +34,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +58,7 @@ import com.nakarat.beta.ui.components.CircleIconButton
 import com.nakarat.beta.ui.components.MusicNotesHero
 import com.nakarat.beta.ui.components.MutedBody
 import com.nakarat.beta.ui.components.NakaratBackground
+import com.nakarat.beta.ui.components.BrandIcon
 import com.nakarat.beta.ui.components.NakaratLogo
 import com.nakarat.beta.ui.components.PrimaryButton
 import com.nakarat.beta.ui.components.QrFaceLabel
@@ -84,7 +81,6 @@ import com.nakarat.beta.ui.theme.SecondarySurface
 import com.nakarat.beta.ui.theme.SecondaryText
 import com.nakarat.beta.ui.theme.SpotifyGreen
 import com.nakarat.beta.ui.theme.WarmAmber
-import kotlinx.coroutines.launch
 
 private object Routes {
     const val Welcome = "welcome"
@@ -98,10 +94,12 @@ private object Routes {
     const val Settings = "settings"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NakaratApp(
     viewModel: NakaratViewModel,
     incomingIntent: android.content.Intent?,
+    onConnectSpotify: () -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -113,6 +111,7 @@ fun NakaratApp(
         return
     }
     val nav = rememberNavController()
+    var diagnosticsOpen by remember { mutableStateOf(false) }
     val start = if (boot.onboardingComplete) Routes.Home else Routes.Welcome
 
     LaunchedEffect(incomingIntent?.data) {
@@ -144,18 +143,25 @@ fun NakaratApp(
             }
             composable(Routes.Rules) {
                 RulesScreen(
+                    onBack = {
+                        if (settings.onboardingComplete) nav.popBackStack()
+                        else nav.popBackStack()
+                    },
                     onContinue = {
                         if (settings.onboardingComplete) nav.popBackStack()
                         else nav.navigate(Routes.Spotify)
                     },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Spotify) {
                 SpotifyConnectScreen(
-                    viewModel = viewModel,
                     connected = settings.isSpotifyConnected,
                     authInProgress = session.authInProgress,
                     authError = session.authError,
+                    authFailure = session.authFailure,
+                    onConnect = onConnectSpotify,
+                    onInstallSpotify = { viewModel.openSpotifyStore() },
                     onDemo = {
                         viewModel.setDemoMode(true)
                         nav.navigate(Routes.GameMode)
@@ -177,9 +183,15 @@ fun NakaratApp(
             }
             composable(Routes.Home) {
                 HomeScreen(
-                    onPlay = { nav.navigate(Routes.Scanner) },
+                    onPlay = {
+                        viewModel.playNow(
+                            onPlayer = { nav.navigate(Routes.Player) { launchSingleTop = true } },
+                            onScanner = { nav.navigate(Routes.Scanner) },
+                        )
+                    },
                     onRules = { nav.navigate(Routes.Rules) },
                     onSettings = { nav.navigate(Routes.Settings) },
+                    onDiagnostics = { diagnosticsOpen = true },
                 )
             }
             composable(Routes.Scanner) {
@@ -188,6 +200,7 @@ fun NakaratApp(
                     connected = settings.isSpotifyConnected,
                     demo = settings.demoMode,
                     resolving = session.resolvingScan,
+                    scanConfirmed = session.scanConfirmed,
                     error = session.scanError,
                     showNoDevice = session.showNoDevice,
                     onClose = { nav.popBackStack() },
@@ -200,6 +213,7 @@ fun NakaratApp(
                 HiddenPlayerScreen(
                     viewModel = viewModel,
                     player = session.player,
+                    error = session.playerError,
                     onClose = {
                         viewModel.leavePlayer()
                         nav.popBackStack(Routes.Home, inclusive = false)
@@ -211,12 +225,17 @@ fun NakaratApp(
                             launchSingleTop = true
                         }
                     },
+                    onDiagnostics = { diagnosticsOpen = true },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Settings) {
                 SettingsScreen(
                     viewModel = viewModel,
                     onBack = { nav.popBackStack() },
+                    onConnectSpotify = onConnectSpotify,
+                    onGameMode = { nav.navigate(Routes.GameMode) },
+                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
         }
@@ -224,7 +243,39 @@ fun NakaratApp(
         if (session.scanError != null && nav.currentDestination?.route != Routes.Scanner) {
             ErrorDialog(error = session.scanError, onDismiss = viewModel::clearScanError)
         }
+        if (diagnosticsOpen) {
+            DiagnosticsDialog(onDismiss = { diagnosticsOpen = false })
+        }
     }
+}
+
+@Composable
+private fun DiagnosticsDialog(onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lines by com.nakarat.beta.spotify.PlaybackDiagnostics.lines.collectAsStateWithLifecycle()
+    val text = lines.joinToString("\n").ifBlank { "No App Remote events yet." }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Diagnostics", fontFamily = Poppins) },
+        text = {
+            Text(
+                text = text,
+                fontFamily = Poppins,
+                fontSize = 12.sp,
+                color = SecondaryText,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nakarat diagnostics", text))
+            }) { Text("Copy") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable
@@ -235,7 +286,6 @@ private fun WelcomeScreen(
 ) {
     val copy = LocalCopy.current
     var showPrivacy by remember { mutableStateOf(false) }
-    var pickingLanguage by remember { mutableStateOf(false) }
     NakaratBackground {
         Column(
             Modifier
@@ -263,7 +313,11 @@ private fun WelcomeScreen(
                     copy.language,
                     if (language == AppLanguage.ENGLISH) copy.english else copy.turkish,
                     copy.systemDefault,
-                ) { pickingLanguage = true }
+                ) {
+                    onLanguage(
+                        if (language == AppLanguage.TURKISH) AppLanguage.ENGLISH else AppLanguage.TURKISH,
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             MutedBody(copy.checkRegionLanguage)
@@ -279,38 +333,6 @@ private fun WelcomeScreen(
             )
             Spacer(Modifier.height(8.dp))
         }
-    }
-    if (pickingLanguage) {
-        AlertDialog(
-            onDismissRequest = { pickingLanguage = false },
-            title = { Text(copy.language, fontFamily = Poppins) },
-            text = {
-                Column {
-                    Text(
-                        copy.turkish,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onLanguage(AppLanguage.TURKISH)
-                            pickingLanguage = false
-                        }.padding(vertical = 10.dp),
-                        fontFamily = Poppins,
-                        color = PrimaryText,
-                    )
-                    Text(
-                        copy.english,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onLanguage(AppLanguage.ENGLISH)
-                            pickingLanguage = false
-                        }.padding(vertical = 10.dp),
-                        fontFamily = Poppins,
-                        color = PrimaryText,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickingLanguage = false }) { Text(copy.cancel) }
-            },
-            containerColor = CardSurface,
-        )
     }
     if (showPrivacy) {
         AlertDialog(
@@ -371,8 +393,13 @@ private fun FirstTimeScreen(onRules: () -> Unit, onContinue: () -> Unit) {
 }
 
 @Composable
-private fun RulesScreen(onContinue: () -> Unit) {
+private fun RulesScreen(
+    onBack: () -> Unit,
+    onContinue: () -> Unit,
+    onReadFullRules: (android.content.Context) -> Unit,
+) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -383,7 +410,15 @@ private fun RulesScreen(onContinue: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ScreenTitle(copy.rulesTitle)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CircleIconButton(onBack) {
+                    Text("‹", color = PrimaryText, fontSize = 28.sp)
+                }
+                ScreenTitle(copy.rulesTitle, Modifier.weight(1f))
+                Spacer(Modifier.width(46.dp))
+            }
+            Spacer(Modifier.height(18.dp))
+            MutedBody(copy.howtoLead)
             Spacer(Modifier.height(24.dp))
             RuleCard("1", copy.stepScanTitle, copy.stepScanBody)
             Spacer(Modifier.height(12.dp))
@@ -391,6 +426,12 @@ private fun RulesScreen(onContinue: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             RuleCard("3", copy.stepPlaceTitle, copy.stepPlaceBody)
             Spacer(Modifier.height(28.dp))
+            SecondaryButton(
+                copy.readFullRules,
+                { onReadFullRules(context) },
+                Modifier.testTag("rules-full"),
+            )
+            Spacer(Modifier.height(12.dp))
             PrimaryButton(copy.continueCta, onContinue, trailing = "→")
         }
     }
@@ -417,16 +458,16 @@ private fun RuleCard(step: String, title: String, body: String) {
 
 @Composable
 private fun SpotifyConnectScreen(
-    viewModel: NakaratViewModel,
     connected: Boolean,
     authInProgress: Boolean,
     authError: Boolean,
+    authFailure: com.nakarat.beta.spotify.SpotifyAuthFailure,
+    onConnect: () -> Unit,
+    onInstallSpotify: () -> Unit,
     onDemo: () -> Unit,
     onContinueConnected: () -> Unit,
 ) {
     val copy = LocalCopy.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     NakaratBackground {
         Column(
@@ -451,10 +492,7 @@ private fun SpotifyConnectScreen(
                     if (connected) {
                         onContinueConnected()
                     } else {
-                        scope.launch {
-                            val url = viewModel.prepareSpotifyAuthUrl() ?: return@launch
-                            launchCustomTab(context, url)
-                        }
+                        onConnect()
                     }
                 },
             )
@@ -462,7 +500,11 @@ private fun SpotifyConnectScreen(
             SecondaryButton(copy.noSubscription, onDemo)
             if (authError) {
                 Spacer(Modifier.height(12.dp))
-                Text(copy.authFailed, color = NakaratCrimson, fontFamily = Poppins)
+                Text(authMessage(copy, authFailure), color = NakaratCrimson, fontFamily = Poppins)
+                if (authFailure == com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING) {
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(copy.installSpotify, onInstallSpotify)
+                }
             }
         }
     }
@@ -566,11 +608,13 @@ private fun ModeCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeScreen(
     onPlay: () -> Unit,
     onRules: () -> Unit,
     onSettings: () -> Unit,
+    onDiagnostics: () -> Unit,
 ) {
     val copy = LocalCopy.current
     NakaratBackground {
@@ -583,19 +627,11 @@ private fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(18.dp))
-            NakaratLogo()
+            NakaratLogo(compact = true)
             Spacer(Modifier.height(12.dp))
             TaglinePill(copy.tagline)
             Spacer(Modifier.weight(1f))
-            VinylRecord(size = 286.dp) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("45 RPM", color = PrimaryText, fontFamily = Poppins, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF0E0C15)))
-                    Spacer(Modifier.height(8.dp))
-                    Text("1950 – 2026", color = PrimaryText, fontFamily = Poppins, fontSize = 11.sp)
-                }
-            }
+            BrandIcon(size = 240.dp)
             Spacer(Modifier.weight(1f))
             PrimaryButton(copy.playNow, onPlay)
             Spacer(Modifier.height(12.dp))
@@ -606,17 +642,35 @@ private fun HomeScreen(
                     Icon(Icons.Outlined.Settings, contentDescription = copy.settingsTitle, tint = PrimaryText)
                 }
             }
+            Text(
+                text = "v${com.nakarat.beta.BuildConfig.VERSION_NAME} (build ${com.nakarat.beta.BuildConfig.VERSION_CODE})",
+                color = SecondaryText,
+                fontFamily = Poppins,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 8.dp)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = onDiagnostics,
+                    ),
+            )
         }
     }
 }
 
 @Composable
-private fun SettingsScreen(viewModel: NakaratViewModel, onBack: () -> Unit) {
+private fun SettingsScreen(
+    viewModel: NakaratViewModel,
+    onBack: () -> Unit,
+    onConnectSpotify: () -> Unit,
+    onGameMode: () -> Unit,
+    onReadFullRules: (android.content.Context) -> Unit,
+) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     NakaratBackground {
         Column(
@@ -640,63 +694,85 @@ private fun SettingsScreen(viewModel: NakaratViewModel, onBack: () -> Unit) {
             CardSurfaceBox(Modifier.fillMaxWidth()) {
                 Column {
                     Text(
-                        if (settings.isSpotifyConnected) copy.spotifyConnected else copy.spotifyDisconnected,
+                        copy.spotifyStatus,
                         color = PrimaryText,
                         fontFamily = Poppins,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (settings.spotifyDisplayName.isNotBlank()) {
-                        Text(settings.spotifyDisplayName, color = SecondaryText, fontFamily = Poppins)
-                    }
+                    Text(
+                        if (settings.isSpotifyConnected) copy.connected else copy.disconnected,
+                        color = SecondaryText,
+                        fontFamily = Poppins,
+                        fontSize = 13.sp,
+                    )
                     Spacer(Modifier.height(12.dp))
                     if (settings.isSpotifyConnected) {
                         SecondaryButton(copy.disconnect, onClick = { viewModel.disconnectSpotify() })
                     } else {
                         SpotifyConnectButton(
                             text = copy.connectSpotify,
-                            onClick = {
-                                scope.launch {
-                                    val url = viewModel.prepareSpotifyAuthUrl() ?: return@launch
-                                    launchCustomTab(context, url)
-                                }
-                            },
+                            onClick = onConnectSpotify,
                         )
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            CardSurfaceBox(Modifier.fillMaxWidth()) {
+            CardSurfaceBox(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onGameMode),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(copy.demoToggle, color = PrimaryText, fontFamily = Poppins, fontWeight = FontWeight.SemiBold)
-                        Text(copy.demoToggleBody, color = SecondaryText, fontFamily = Poppins, fontSize = 13.sp)
-                    }
-                    Switch(
-                        checked = settings.demoMode,
-                        onCheckedChange = viewModel::setDemoMode,
-                        colors = SwitchDefaults.colors(checkedTrackColor = NakaratCrimson),
+                    Text(
+                        copy.gameModeTitle.replace("\n", " "),
+                        color = PrimaryText,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("›", color = SecondaryText, fontSize = 20.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            CardSurfaceBox(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.setLanguage(
+                            if (settings.language == AppLanguage.TURKISH) {
+                                AppLanguage.ENGLISH
+                            } else {
+                                AppLanguage.TURKISH
+                            },
+                        )
+                    },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(copy.language, color = PrimaryText, fontFamily = Poppins, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(
+                        if (settings.language == AppLanguage.TURKISH) copy.turkish else copy.english,
+                        color = PrimaryText,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
             Spacer(Modifier.height(14.dp))
-            CardSurfaceBox(Modifier.fillMaxWidth()) {
-                Column {
-                    Text(copy.language, color = PrimaryText, fontFamily = Poppins, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Row {
-                        Text(
-                            copy.turkish,
-                            color = if (settings.language == AppLanguage.TURKISH) WarmAmber else SecondaryText,
-                            fontFamily = Poppins,
-                            modifier = Modifier.clickable { viewModel.setLanguage(AppLanguage.TURKISH) }.padding(end = 16.dp),
-                        )
-                        Text(
-                            copy.english,
-                            color = if (settings.language == AppLanguage.ENGLISH) WarmAmber else SecondaryText,
-                            fontFamily = Poppins,
-                            modifier = Modifier.clickable { viewModel.setLanguage(AppLanguage.ENGLISH) },
-                        )
-                    }
+            CardSurfaceBox(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onReadFullRules(context) }
+                    .testTag("settings-full-rules"),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        copy.fullRules,
+                        color = PrimaryText,
+                        fontFamily = Poppins,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("↗", color = SecondaryText, fontSize = 18.sp)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -709,7 +785,11 @@ private fun SettingsScreen(viewModel: NakaratViewModel, onBack: () -> Unit) {
             }
             if (session.authError) {
                 Spacer(Modifier.height(12.dp))
-                Text(copy.authFailed, color = NakaratCrimson, fontFamily = Poppins)
+                Text(authMessage(copy, session.authFailure), color = NakaratCrimson, fontFamily = Poppins)
+                if (session.authFailure == com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING) {
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(copy.installSpotify, onClick = { viewModel.openSpotifyStore() })
+                }
             }
         }
     }
@@ -728,6 +808,7 @@ fun ErrorDialog(error: ScanError?, onDismiss: () -> Unit) {
         ScanError.PLAYBACK_FAILED -> copy.playbackFailed
         ScanError.NEED_SPOTIFY -> copy.needSpotify
         ScanError.OFFLINE -> copy.offline
+        ScanError.SPOTIFY_MISSING -> copy.spotifyMissing
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -737,15 +818,13 @@ fun ErrorDialog(error: ScanError?, onDismiss: () -> Unit) {
     )
 }
 
-fun launchCustomTab(context: Context, url: String) {
-    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(url))
+private fun authMessage(
+    copy: NakaratCopy,
+    failure: com.nakarat.beta.spotify.SpotifyAuthFailure,
+): String = when (failure) {
+    com.nakarat.beta.spotify.SpotifyAuthFailure.NOT_ALLOWLISTED -> copy.notAllowlisted
+    com.nakarat.beta.spotify.SpotifyAuthFailure.PREMIUM_REQUIRED -> copy.premiumRequired
+    com.nakarat.beta.spotify.SpotifyAuthFailure.SPOTIFY_MISSING -> copy.spotifyMissing
+    com.nakarat.beta.spotify.SpotifyAuthFailure.GENERIC -> copy.authFailed
 }
 
-fun openSpotifyApp(context: Context) {
-    val launch = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-    if (launch != null) {
-        context.startActivity(launch)
-    } else {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com")))
-    }
-}

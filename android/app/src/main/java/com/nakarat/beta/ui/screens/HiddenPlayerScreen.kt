@@ -3,6 +3,8 @@ package com.nakarat.beta.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,10 +33,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nakarat.beta.NakaratViewModel
 import com.nakarat.beta.PlayerUiState
+import com.nakarat.beta.data.ScanError
 import com.nakarat.beta.ui.LocalCopy
 import com.nakarat.beta.ui.components.CircleIconButton
 import com.nakarat.beta.ui.components.EqualizerBars
@@ -49,14 +56,19 @@ import com.nakarat.beta.ui.theme.SecondarySurface
 import com.nakarat.beta.ui.theme.SecondaryText
 import com.nakarat.beta.ui.theme.WarmAmber
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HiddenPlayerScreen(
     viewModel: NakaratViewModel,
     player: PlayerUiState,
+    error: ScanError?,
     onClose: () -> Unit,
     onScanNext: () -> Unit,
+    onDiagnostics: () -> Unit = {},
+    onReadFullRules: (android.content.Context) -> Unit = {},
 ) {
     val copy = LocalCopy.current
+    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -75,9 +87,31 @@ fun HiddenPlayerScreen(
                     text = if (player.isPlaying) copy.hiddenModePlaying else copy.hiddenModePaused,
                     active = player.isPlaying,
                 )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, SecondaryText.copy(alpha = 0.55f), CircleShape)
+                        .combinedClickable(
+                            onClick = { onReadFullRules(context) },
+                            onLongClick = onDiagnostics,
+                        )
+                        .testTag("player-rules"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("?", color = SecondaryText, fontFamily = Poppins, fontSize = 15.sp)
+                }
             }
             Spacer(Modifier.weight(1f))
-            VinylRecord(size = 292.dp, spinning = player.isPlaying, goldRings = true) {
+            VinylRecord(
+                modifier = Modifier.semantics {
+                    contentDescription = if (player.isPlaying) "spinning" else "held"
+                },
+                size = 292.dp,
+                spinning = player.isPlaying,
+                goldRings = true,
+            ) {
                 Box(
                     Modifier
                         .size(92.dp)
@@ -113,7 +147,37 @@ fun HiddenPlayerScreen(
             Row(Modifier.fillMaxWidth()) {
                 Text(formatMs(player.progressMs), color = SecondaryText, fontFamily = Poppins, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
-                Text(formatMs(player.durationMs), color = SecondaryText, fontFamily = Poppins, fontSize = 12.sp)
+                Text(
+                    if (player.durationMs > 0) formatMs(player.durationMs) else "--:--",
+                    color = SecondaryText,
+                    fontFamily = Poppins,
+                    fontSize = 12.sp,
+                )
+            }
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    when (error) {
+                        ScanError.UNREADABLE -> copy.unreadableQr
+                        ScanError.SHORT_URL_FAILED -> copy.shortUrlFailed
+                        ScanError.NO_DEVICE -> copy.noDeviceMessage
+                        ScanError.SPOTIFY_PREMIUM -> copy.premiumRequired
+                        ScanError.SPOTIFY_AUTH -> copy.authFailed
+                        ScanError.PLAYBACK_FAILED -> copy.playbackFailed
+                        ScanError.NEED_SPOTIFY -> copy.needSpotify
+                        ScanError.OFFLINE -> copy.offline
+                        ScanError.SPOTIFY_MISSING -> copy.spotifyMissing
+                    },
+                    color = PrimaryText,
+                    fontFamily = Poppins,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NakaratCrimson.copy(alpha = 0.12f))
+                        .border(1.dp, NakaratCrimson.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                )
             }
             Spacer(Modifier.weight(1f))
             Row(
