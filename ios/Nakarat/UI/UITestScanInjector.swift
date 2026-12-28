@@ -14,6 +14,10 @@ struct UITestScanInjector: View {
                 inject("11dFghVXANMlKmJXsNCbNl")
             }
             .accessibilityIdentifier("uitest-scan-b")
+            Button("Finish") {
+                UITestSpotifyTransport.shared.finishTrack()
+            }
+            .accessibilityIdentifier("uitest-finish-track")
         }
         .font(.system(size: 11))
         .padding(6)

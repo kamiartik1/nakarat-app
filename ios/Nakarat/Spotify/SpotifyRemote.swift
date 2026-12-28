@@ -371,6 +371,33 @@ final class SpotifyRemote: ObservableObject {
         snapshot.isPlaying = true
     }
 
+    /// Read the current Spotify player state without playing, pausing, or seeking.
+    /// Reconnects App Remote if the app backgrounded, but does not wake a killed Spotify.
+    func readLivePlayback() async -> LivePlaybackReading {
+        if !transport.isConnected {
+            _ = await connectAndWait(timeoutSeconds: timing.connectRetrySeconds)
+        }
+        guard transport.isConnected else { return .disconnected }
+        subscribeOnce()
+        guard let observation = await transport.fetchPlayerState() else {
+            return LivePlaybackReading(
+                connected: true,
+                trackURI: "",
+                isPaused: true,
+                positionMs: 0,
+                durationMs: 0
+            )
+        }
+        apply(observation)
+        return LivePlaybackReading(
+            connected: true,
+            trackURI: observation.trackURI,
+            isPaused: observation.isPaused,
+            positionMs: observation.positionMs,
+            durationMs: observation.durationMs
+        )
+    }
+
     func refreshSnapshot() {
         guard transport.isConnected else { return }
         subscribeOnce()

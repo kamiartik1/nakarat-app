@@ -117,6 +117,89 @@ final class PlayerFlowUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("ÇALIYOR"))
     }
 
+    func testPlayNowReturnsToTheLoadedPlayerAndScannerWhenTheSongEnds() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        play.tap()
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+
+        let toggle = app.buttons["player-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        let status = app.descendants(matching: .any)["player-status"]
+        let progress = app.staticTexts["player-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 4))
+        let playing = NSPredicate(format: "label CONTAINS %@", "ÇALIYOR")
+        wait(for: [XCTNSPredicateExpectation(predicate: playing, object: status)], timeout: 4)
+
+        let beforeClose = Self.seconds(progress.label)
+        app.buttons["player-close"].tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        play.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+        XCTAssertGreaterThanOrEqual(Self.seconds(progress.label), beforeClose)
+        XCTAssertTrue(toggle.exists)
+
+        toggle.tap()
+        let paused = NSPredicate(format: "label CONTAINS %@", "DURAKLATILDI")
+        wait(for: [XCTNSPredicateExpectation(predicate: paused, object: status)], timeout: 4)
+        let pausedAt = progress.label
+        app.buttons["player-close"].tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        play.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertTrue(status.label.contains("DURAKLATILDI"))
+        XCTAssertEqual(progress.label, pausedAt)
+        toggle.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: playing, object: status)], timeout: 4)
+
+        app.buttons["player-scan-next"].tap()
+        let scanB = app.buttons["uitest-scan-b"]
+        XCTAssertTrue(scanB.waitForExistence(timeout: 4))
+        scanB.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        wait(for: [XCTNSPredicateExpectation(predicate: playing, object: status)], timeout: 4)
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+
+        app.buttons["uitest-finish-track"].tap()
+        app.buttons["player-close"].tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        play.tap()
+        XCTAssertTrue(scanA.waitForExistence(timeout: 6))
+        XCTAssertFalse(toggle.exists)
+    }
+
+    func testPlayNowAfterBackgroundStillOpensTheLoadedPlayer() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        play.tap()
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+        let toggle = app.buttons["player-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        app.buttons["player-close"].tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(play.waitForExistence(timeout: 6))
+        play.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+    }
+
     private static func seconds(_ label: String) -> Int {
         let parts = label.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2 else { return -1 }

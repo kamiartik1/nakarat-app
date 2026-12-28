@@ -437,7 +437,7 @@ struct HomeScreen: View {
                 BrandIcon(size: 240)
                 Spacer()
                 PrimaryButton(title: copy.homePlay, accessibilityID: "home-play") {
-                    model.openScanner()
+                    Task { await model.playNow() }
                 }
                 HStack(spacing: 10) {
                     SecondaryButton(title: copy.homeRules) {
@@ -683,6 +683,7 @@ struct PlayerScreen: View {
                         CircleIconButton(systemName: "xmark") {
                             model.leavePlayer(to: .home)
                         }
+                        .accessibilityIdentifier("player-close")
                         Spacer()
                         Button {
                             model.openDetailedRules()

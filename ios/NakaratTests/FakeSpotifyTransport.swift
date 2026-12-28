@@ -216,6 +216,12 @@ final class FakeSpotifyTransport: SpotifyTransport {
         )
     }
 
+    func finishTrack() {
+        positionAnchorMs = durationMs
+        isPaused = true
+        publishState()
+    }
+
     func currentPosition() -> Int {
         if isPaused { return max(0, positionAnchorMs) }
         let elapsed = Int(Date().timeIntervalSince(positionAnchorAt) * 1000)

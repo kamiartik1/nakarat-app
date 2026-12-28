@@ -8,8 +8,8 @@ enum UITestLaunch {
 
 enum AppVersionLabel {
     static var text: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.9"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "6"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.10"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "7"
         return "v\(version) (build \(build))"
     }
 }
@@ -100,6 +100,12 @@ final class UITestSpotifyTransport: SpotifyTransport {
     func accessToken(from url: URL) -> String? { nil }
 
     func authorizationFailed(from url: URL) -> Bool { false }
+
+    func finishTrack() {
+        positionAnchorMs = durationMs
+        isPaused = true
+        publishState()
+    }
 
     private func observation() -> PlaybackObservation? {
         guard let currentURI else { return nil }

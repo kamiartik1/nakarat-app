@@ -190,6 +190,12 @@ class FakeSpotifyTransport : SpotifyTransport {
         publishState()
     }
 
+    fun finishTrack() {
+        positionAnchorMs = durationMs
+        isPaused = true
+        publishState()
+    }
+
     private fun startTrack(uri: String) {
         positionAnchorMs = 0
         playStartedAt = System.currentTimeMillis()

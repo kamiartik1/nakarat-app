@@ -183,7 +183,12 @@ fun NakaratApp(
             }
             composable(Routes.Home) {
                 HomeScreen(
-                    onPlay = { nav.navigate(Routes.Scanner) },
+                    onPlay = {
+                        viewModel.playNow(
+                            onPlayer = { nav.navigate(Routes.Player) { launchSingleTop = true } },
+                            onScanner = { nav.navigate(Routes.Scanner) },
+                        )
+                    },
                     onRules = { nav.navigate(Routes.Rules) },
                     onSettings = { nav.navigate(Routes.Settings) },
                     onDiagnostics = { diagnosticsOpen = true },

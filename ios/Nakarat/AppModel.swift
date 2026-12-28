@@ -74,6 +74,7 @@ final class AppModel: ObservableObject {
     private var progressTask: Task<Void, Never>?
     private var playRequestID = 0
     private var playTask: Task<Void, Never>?
+    private var playNowInFlight = false
 
     var copy: Copy { Copy.of(language) }
     var connected: Bool { spotify.isAuthorized || spotify.hasAccessToken }
@@ -219,6 +220,46 @@ final class AppModel: ObservableObject {
         refreshCameraPermission()
         screen = .scanner
         debouncer.reset()
+    }
+
+    /// Şimdi Oyna returns to the hidden player when Spotify still has a loaded track.
+    /// Otherwise it opens the camera. This never plays, pauses, seeks, or reloads.
+    func playNow() async {
+        guard !playNowInFlight else { return }
+        playNowInFlight = true
+        defer { playNowInFlight = false }
+
+        if demoMode {
+            PlaybackDiagnostics.shared.record("play now route=scanner reason=demo")
+            openScanner()
+            return
+        }
+
+        let reading = await spotify.readLivePlayback()
+        PlaybackDiagnostics.shared.record(PlayNowRouting.logLine(reading))
+        if PlayNowRouting.route(reading) == .player {
+            resumeHiddenPlayer(reading)
+        } else {
+            openScanner()
+        }
+    }
+
+    private func resumeHiddenPlayer(_ reading: LivePlaybackReading) {
+        clearError(reason: "returned to loaded track")
+        player = HiddenPlaybackSnapshot(
+            isPlaying: !reading.isPaused,
+            progressMs: max(0, reading.positionMs),
+            durationMs: max(0, reading.durationMs)
+        )
+        progressAnchorMs = player.progressMs
+        progressAnchorDate = Date()
+        screen = .player
+        if player.isPlaying {
+            startProgressTicker()
+            armPreviewStop()
+        } else {
+            progressTask?.cancel()
+        }
     }
 
     func refreshCameraPermission() {

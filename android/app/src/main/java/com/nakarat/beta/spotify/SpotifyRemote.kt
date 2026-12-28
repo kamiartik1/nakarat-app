@@ -3,6 +3,7 @@ package com.nakarat.beta.spotify
 import com.nakarat.beta.player.ColdStartPlaybackMachine
 import com.nakarat.beta.player.HiddenPlaybackSnapshot
 import com.nakarat.beta.player.HiddenPlayerLogic
+import com.nakarat.beta.player.LivePlaybackReading
 import com.nakarat.beta.player.PlaybackConfirmation
 import com.nakarat.beta.player.PlaybackEvent
 import com.nakarat.beta.player.PlaybackObservation
@@ -354,6 +355,33 @@ class SpotifyRemote(
         }
         progressClock.resync(positionMs = 0, durationMs = _snapshot.value.durationMs, playing = true)
         tickProgress()
+    }
+
+    /// Read the current Spotify player state without playing, pausing, or seeking.
+    /// Reconnects App Remote if the app backgrounded, but does not wake a killed Spotify.
+    suspend fun readLivePlayback(): LivePlaybackReading {
+        if (!transport.isConnected) {
+            connectAndWait(timing.connectRetryMs)
+        }
+        if (!transport.isConnected) return LivePlaybackReading.disconnected
+        subscribeOnce()
+        val observation = transport.fetchPlayerState()
+            ?: return LivePlaybackReading(
+                connected = true,
+                trackURI = "",
+                isPaused = true,
+                positionMs = 0,
+                durationMs = 0,
+            )
+        apply(observation)
+        tickProgress()
+        return LivePlaybackReading(
+            connected = true,
+            trackURI = observation.trackURI,
+            isPaused = observation.isPaused,
+            positionMs = observation.positionMs,
+            durationMs = observation.durationMs,
+        )
     }
 
     suspend fun refreshSnapshot() {

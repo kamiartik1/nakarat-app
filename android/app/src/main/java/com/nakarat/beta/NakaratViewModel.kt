@@ -154,6 +154,7 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
     private var scanJob: Job? = null
     private var playGeneration = 0
     private var lastPlayRequestTrackId: String? = null
+    private var playNowInFlight = false
 
     fun setLanguage(language: AppLanguage) = viewModelScope.launch { prefs.setLanguage(language) }
     fun setRegion(region: String) = viewModelScope.launch { prefs.setRegion(region) }
@@ -248,6 +249,56 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             if (_session.value.player.isPlaying && !_session.value.player.demo) {
                 startProgressLoop()
             }
+        }
+    }
+
+    /// Şimdi Oyna returns to the hidden player when Spotify still has a loaded track.
+    /// Otherwise it opens the camera. This never plays, pauses, seeks, or reloads.
+    fun playNow(onPlayer: () -> Unit, onScanner: () -> Unit) {
+        if (playNowInFlight) return
+        playNowInFlight = true
+        viewModelScope.launch {
+            try {
+                if (settings.value.usesDemoPlayback) {
+                    PlaybackDiagnostics.record("play now route=scanner reason=demo")
+                    onScanner()
+                    return@launch
+                }
+                val reading = spotify.readLivePlayback()
+                PlaybackDiagnostics.record(com.nakarat.beta.player.PlayNowRouting.logLine(reading))
+                if (com.nakarat.beta.player.PlayNowRouting.route(reading) == com.nakarat.beta.player.PlayNowRoute.PLAYER) {
+                    resumeHiddenPlayer(reading)
+                    onPlayer()
+                } else {
+                    onScanner()
+                }
+            } finally {
+                playNowInFlight = false
+            }
+        }
+    }
+
+    private fun resumeHiddenPlayer(reading: com.nakarat.beta.player.LivePlaybackReading) {
+        scanController.screen = ScanScreen.PLAYER
+        scanController.syncFromRemote()
+        _session.update {
+            it.copy(
+                player = PlayerUiState(
+                    isPlaying = !reading.isPaused,
+                    progressMs = reading.positionMs.toLong().coerceAtLeast(0L),
+                    durationMs = reading.durationMs.toLong().coerceAtLeast(0L),
+                    demo = false,
+                    busy = false,
+                ),
+                playerError = null,
+                scanError = null,
+            )
+        }
+        if (!reading.isPaused) {
+            startProgressLoop()
+            startPreviewWatchIfNeeded()
+        } else {
+            progressJob?.cancel()
         }
     }
 
