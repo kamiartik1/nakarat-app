@@ -96,7 +96,7 @@ final class FakeSpotifyPlaybackTests: XCTestCase {
 
         model.handleScan("https://open.spotify.com/track/\(trackA)")
         let deadline = Date().addingTimeInterval(3)
-        while remote.phase != .playing && model.error == nil && Date() < deadline {
+        while (model.screen != .player || remote.phase != .playing) && model.error == nil && Date() < deadline {
             try? await Task.sleep(nanoseconds: 30_000_000)
         }
 
@@ -179,7 +179,7 @@ final class FakeSpotifyPlaybackTests: XCTestCase {
         model.handleScan("https://open.spotify.com/track/\(trackB)")
 
         let deadline = Date().addingTimeInterval(3)
-        while remote.phase != .playing && model.error == nil && Date() < deadline {
+        while (model.screen != .player || remote.phase != .playing) && model.error == nil && Date() < deadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
@@ -269,15 +269,12 @@ final class FakeSpotifyPlaybackTests: XCTestCase {
         model.debouncer.reset()
 
         model.handleScan("https://open.spotify.com/track/\(trackA)")
-        let playingDeadline = Date().addingTimeInterval(3)
-        while !(model.screen == .player && model.player.isPlaying) && Date() < playingDeadline {
+        let openedDeadline = Date().addingTimeInterval(2)
+        while model.screen != .player && Date() < openedDeadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
-
         XCTAssertEqual(model.screen, .player)
-        XCTAssertTrue(model.player.isPlaying)
-        XCTAssertEqual(model.player.durationMs, 0)
-        XCTAssertNil(model.error)
+        XCTAssertFalse(remote.isPlayingRequestedTrack)
 
         fake.suppressPlayerState = false
         fake.republishPlayerState()

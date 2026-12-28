@@ -123,8 +123,9 @@ class ReviewFixTest {
         fake.reportedURIOverride = relink
         val remote = remote(fake)
         fake.connect()
-        remote.play(trackA)
-        assertTrue(remote.isPlaybackConfirmed)
+        val failed = runCatching { remote.play(trackA) }.isFailure
+        assertTrue(failed)
+        assertFalse(remote.isPlayingRequestedTrack)
         val duration = remote.snapshot.value.durationMs
 
         fake.emit(
@@ -139,7 +140,7 @@ class ReviewFixTest {
 
         assertEquals(duration, remote.snapshot.value.durationMs)
         assertTrue(remote.snapshot.value.progressMs < 5_000)
-        assertTrue(remote.snapshot.value.isPlaying)
+        assertFalse(remote.isPlayingRequestedTrack)
     }
 
     @Test

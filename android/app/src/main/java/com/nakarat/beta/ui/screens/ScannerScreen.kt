@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material3.AlertDialog
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,7 @@ fun ScannerScreen(
     connected: Boolean,
     demo: Boolean,
     resolving: Boolean,
+    scanConfirmed: Boolean,
     error: ScanError?,
     showNoDevice: Boolean,
     onClose: () -> Unit,
@@ -86,6 +89,12 @@ fun ScannerScreen(
 ) {
     val copy = LocalCopy.current
     val context = LocalContext.current
+    val view = LocalView.current
+    LaunchedEffect(scanConfirmed) {
+        if (scanConfirmed) {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var torchOn by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -141,11 +150,21 @@ fun ScannerScreen(
                     Icon(Icons.Filled.Close, contentDescription = copy.close, tint = PrimaryText)
                 }
                 Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
-                    ViewfinderCorners(size = 250.dp)
-                    QrCardGlyph()
+                    if (scanConfirmed) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = com.nakarat.beta.ui.theme.BosphorusTeal,
+                            modifier = Modifier.size(72.dp),
+                        )
+                    } else {
+                        ViewfinderCorners(size = 250.dp)
+                        QrCardGlyph()
+                    }
                 }
                 Text(
                     text = when {
+                        scanConfirmed -> ""
                         resolving -> copy.resolving
                         !cameraGranted && permissionAsked -> copy.cameraDenied
                         else -> copy.scanBackOfCard
@@ -305,7 +324,8 @@ private fun CameraPreview(
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    val bound = remember { AtomicBoolean(false) }
+    val accepting = remember { AtomicBoolean(false) }
+    val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
 
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -328,7 +348,8 @@ private fun CameraPreview(
                 scanner.process(image)
                     .addOnSuccessListener { barcodes ->
                         val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                        if (!raw.isNullOrBlank()) onBarcode(raw)
+                        val fresh = android.os.SystemClock.elapsedRealtime() - openedAt > 300L
+                        if (!raw.isNullOrBlank() && accepting.get() && fresh) onBarcode(raw)
                     }
                     .addOnCompleteListener { imageProxy.close() }
             }
@@ -340,16 +361,16 @@ private fun CameraPreview(
                     preview,
                     analysis,
                 )
-                bound.set(true)
+                accepting.set(true)
                 onCameraReady(cam)
                 cam.cameraControl.enableTorch(torchOn)
             } catch (_: Exception) {
-                bound.set(false)
+                accepting.set(false)
             }
         }
         cameraProviderFuture.addListener(listener, mainExecutor)
         onDispose {
-            bound.set(false)
+            accepting.set(false)
             cameraProviderFuture.addListener(
                 { runCatching { cameraProviderFuture.get().unbindAll() } },
                 mainExecutor,

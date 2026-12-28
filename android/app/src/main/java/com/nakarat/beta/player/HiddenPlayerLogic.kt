@@ -58,6 +58,17 @@ object HiddenPlayerLogic {
         if (isPlaying) playing else paused
 }
 
+object VinylSpin {
+    const val REVOLUTION_MS = 3_200L
+    const val SCAN_SUCCESS_MS = 350L
+
+    fun angle(base: Float, spinning: Boolean, elapsedMs: Long): Float {
+        if (!spinning) return ((base % 360f) + 360f) % 360f
+        val advanced = base + elapsedMs.coerceAtLeast(0L) * (360f / REVOLUTION_MS.toFloat())
+        return ((advanced % 360f) + 360f) % 360f
+    }
+}
+
 enum class PlaybackStartPlan {
     PLAY_ON_REMOTE,
     RECONNECT_THEN_PLAY,

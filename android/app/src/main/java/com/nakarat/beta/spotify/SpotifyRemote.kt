@@ -210,13 +210,12 @@ class SpotifyRemote(
         acceptedRelinkURI = null
         settleUntilMs = System.currentTimeMillis() + timing.settleMs
         trackURIBeforePlay = transport.fetchPlayerState()?.trackURI
-        progressClock.reset()
-        _snapshot.value = HiddenPlaybackSnapshot(isPlaying = true, progressMs = 0, durationMs = 0)
         PlaybackDiagnostics.record("play requested $uri")
         try {
             advance(PlaybackEvent.Scan(connected = transport.isConnected, hasToken = hasAccessToken))
             try {
                 when {
+                    transport.isConnected && restartIfSameTrack(uri) -> Unit
                     transport.isConnected -> playAndConfirm(uri)
                     hasAccessToken && connectAndWait(timing.connectProbeMs) -> {
                         advance(PlaybackEvent.ConnectSucceeded)
@@ -230,8 +229,13 @@ class SpotifyRemote(
                     }
                 }
                 if (generation != playGeneration) return
+                val matched = waitForRequestedTrack(uri, timing.confirmMs)
+                if (!matched && !isPlayingRequestedTrack) {
+                    throw SpotifyRemoteException(SpotifyRemoteError.PLAY_FAILED)
+                }
                 markConfirmed(generation)
                 refreshSnapshot()
+                pollDurationIfNeeded()
             } catch (error: Exception) {
                 if (generation != playGeneration) return
                 if (isPlaybackConfirmed || waitForRequestedTrack(uri, timing.failureWindowMs)) {
@@ -243,12 +247,7 @@ class SpotifyRemote(
                 if (_phase.value != PlaybackPhase.FAILED) {
                     advance(PlaybackEvent.RetriesExhausted)
                 }
-                progressClock.resync(
-                    positionMs = _snapshot.value.progressMs,
-                    durationMs = _snapshot.value.durationMs,
-                    playing = false,
-                )
-                _snapshot.value = progressClock.snapshot()
+                refreshSnapshot()
                 throw error
             }
         } finally {
@@ -384,6 +383,42 @@ class SpotifyRemote(
         )
     }
 
+    private suspend fun restartIfSameTrack(uri: String): Boolean {
+        val current = transport.fetchPlayerState() ?: return false
+        if (!PlaybackReconciler.sameTrack(current.trackURI, uri)) return false
+        PlaybackDiagnostics.record("scan same track restart requested=$uri reported=${current.trackURI} pos=${current.positionMs}")
+        return try {
+            transport.seekToStart()
+            if (current.isPaused) transport.resume()
+            waitUntil(timing.confirmMs) {
+                val state = transport.fetchPlayerState() ?: return@waitUntil false
+                apply(state)
+                PlaybackReconciler.sameTrack(state.trackURI, uri) && !state.isPaused && state.positionMs < 2_500
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun pollDurationIfNeeded() {
+        if (_snapshot.value.durationMs > 0) return
+        val deadline = System.currentTimeMillis() + 1_000L
+        while (System.currentTimeMillis() < deadline && _snapshot.value.durationMs == 0) {
+            transport.fetchPlayerState()?.let { apply(it) }
+            if (_snapshot.value.durationMs > 0) return
+            delay(timing.pollMs)
+        }
+    }
+
+    private suspend fun waitUntil(timeoutMs: Long, condition: suspend () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            delay(timing.pollMs)
+        }
+        return condition()
+    }
+
     suspend fun refreshSnapshot() {
         if (!transport.isConnected) return
         subscribeOnce()
@@ -434,7 +469,7 @@ class SpotifyRemote(
             _phase.value = PlaybackPhase.CONFIRMING_PLAYBACK
             val window = if (lastCallbackFailed) timing.failureWindowMs else timing.confirmMs
             val confirmed = waitForRequestedTrack(uri, window)
-            if (confirmed || isPlaybackConfirmed || !lastCallbackFailed) {
+            if (confirmed || isPlayingRequestedTrack) {
                 return
             }
             if (attempt == PlaybackReconciler.MAX_ATTEMPTS) break
@@ -451,7 +486,7 @@ class SpotifyRemote(
             return
         }
 
-        if (waitForRequestedTrack(uri, timing.failureWindowMs) || isPlaybackConfirmed || !lastCallbackFailed) {
+        if (waitForRequestedTrack(uri, timing.failureWindowMs) || isPlayingRequestedTrack) {
             return
         }
         throw SpotifyRemoteException(SpotifyRemoteError.PLAY_FAILED)
@@ -488,7 +523,7 @@ class SpotifyRemote(
                         if (error == null) "playUri callback ok" else "playUri callback error ${error.message}",
                     )
                     val window = if (error != null) timing.failureWindowMs else timing.confirmMs
-                    if (waitForRequestedTrack(uri, window) || error == null) {
+                    if (waitForRequestedTrack(uri, window)) {
                         return
                     }
                 }
@@ -621,7 +656,7 @@ class SpotifyRemote(
     private fun apply(observation: PlaybackObservation, serial: Int? = null) {
         if (serial != null && serial != commandSerial) return
         PlaybackDiagnostics.record(
-            "playerState uri=${observation.trackURI} paused=${observation.isPaused} pos=${observation.positionMs} dur=${observation.durationMs}",
+            "playerState requested=${requestedTrackURI ?: "-"} reported=${observation.trackURI} paused=${observation.isPaused} pos=${observation.positionMs} dur=${observation.durationMs}",
         )
         val requested = requestedTrackURI
         if (requested == null) {
@@ -654,22 +689,29 @@ class SpotifyRemote(
                 acceptedRelinkURI = observation.trackURI
             }
         }
+        val previousPaused = lastObservation?.isPaused == true || expectPaused
         lastObservation = observation
         val duration = if (observation.durationMs > 0) {
             observation.durationMs
         } else {
             progressClock.snapshot().durationMs
         }
-        val position = if (observation.positionMs > 0 || observation.durationMs > 0) {
-            observation.positionMs
-        } else {
-            progressClock.snapshot().progressMs
-        }
+        val sampled = if (observation.sampledAtMs > 0L) observation else observation.copy(sampledAtMs = System.currentTimeMillis())
         val inSettle = System.currentTimeMillis() < settleUntilMs
         val playing = when {
             expectPaused -> false
             inSettle && observation.isPaused -> true
             else -> !observation.isPaused
+        }
+        val live = PlaybackReconciler.displayPositionMs(
+            sampled.copy(durationMs = duration, isPaused = !playing),
+            previousPaused = previousPaused && playing,
+            nowMs = System.currentTimeMillis(),
+        )
+        val position = if (live > 0 || observation.durationMs > 0) {
+            live
+        } else {
+            progressClock.snapshot().progressMs
         }
         progressClock.resync(
             positionMs = position,

@@ -6,6 +6,8 @@ data class PlaybackObservation(
     val isPaused: Boolean,
     val positionMs: Int,
     val durationMs: Int,
+    /** When this sample was taken. Progress between samples advances from this timestamp. */
+    val sampledAtMs: Long = 0L,
 )
 
 enum class PlaybackConfirmation {
@@ -59,16 +61,7 @@ object PlaybackReconciler {
         acceptedRelinkURI: String? = null,
     ): Boolean {
         if (observation == null || observation.isPaused) return false
-        if (confirm(requestedURI, observation) == PlaybackConfirmation.REQUESTED_TRACK_PLAYING) return true
-        val observed = observation.trackURI.trim()
-        if (observed.isEmpty()) return false
-        val accepted = acceptedRelinkURI?.trim().orEmpty()
-        if (accepted.isNotEmpty()) {
-            return trackID(observed) == trackID(accepted) || observed == accepted
-        }
-        val before = trackURIBeforePlay?.trim().orEmpty()
-        if (before.isEmpty()) return true
-        return observed != before && trackID(observed) != trackID(before)
+        return confirm(requestedURI, observation) == PlaybackConfirmation.REQUESTED_TRACK_PLAYING
     }
 
     fun isAcceptedTrack(
@@ -79,20 +72,34 @@ object PlaybackReconciler {
         alreadyConfirmed: Boolean,
     ): Boolean {
         val confirmation = confirm(requestedURI, observation)
-        if (confirmation == PlaybackConfirmation.REQUESTED_TRACK_PLAYING ||
+        return confirmation == PlaybackConfirmation.REQUESTED_TRACK_PLAYING ||
             confirmation == PlaybackConfirmation.REQUESTED_TRACK_PAUSED
-        ) {
-            return true
-        }
-        val observed = observation.trackURI.trim()
-        val accepted = acceptedRelinkURI?.trim().orEmpty()
-        if (accepted.isNotEmpty()) {
-            return trackID(observed) == trackID(accepted) || observed == accepted
-        }
-        if (alreadyConfirmed || observed.isEmpty()) return false
-        val before = trackURIBeforePlay?.trim().orEmpty()
-        if (before.isEmpty()) return true
-        return observed != before && trackID(observed) != trackID(before)
+    }
+
+    fun sameTrack(lhs: String?, rhs: String?): Boolean {
+        val left = trackID(lhs) ?: return false
+        val right = trackID(rhs) ?: return false
+        return left == right
+    }
+
+    fun livePositionMs(observation: PlaybackObservation, nowMs: Long): Int =
+        displayPositionMs(observation, previousPaused = false, nowMs = nowMs)
+
+    /**
+     * A sample taken while paused is never extrapolated, including the first playing
+     * sample after resume: that position is the resume anchor.
+     */
+    fun displayPositionMs(
+        observation: PlaybackObservation,
+        previousPaused: Boolean,
+        nowMs: Long,
+    ): Int {
+        val base = observation.positionMs.coerceAtLeast(0)
+        if (observation.isPaused || previousPaused) return base
+        if (observation.sampledAtMs <= 0L) return base
+        val elapsed = (nowMs - observation.sampledAtMs).toInt().coerceAtLeast(0)
+        val advanced = base + elapsed
+        return if (observation.durationMs > 0) advanced.coerceAtMost(observation.durationMs) else advanced
     }
 
     /**

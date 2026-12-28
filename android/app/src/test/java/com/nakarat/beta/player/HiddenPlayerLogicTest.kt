@@ -68,6 +68,13 @@ class HiddenPlayerLogicTest {
     }
 
     @Test
+    fun vinylHoldsAngleWhenPausedAndAdvancesWhenPlaying() {
+        assertEquals(40f, VinylSpin.angle(40f, spinning = false, elapsedMs = 2_000), 0.01f)
+        assertEquals(180f, VinylSpin.angle(0f, spinning = true, elapsedMs = 1_600), 0.01f)
+        assertEquals(350L, VinylSpin.SCAN_SUCCESS_MS)
+    }
+
+    @Test
     fun playPlannerPrefersLiveRemoteThenReconnectThenWake() {
         assertEquals(PlaybackStartPlan.PLAY_ON_REMOTE, SpotifyPlayPlanner.plan(true, true))
         assertEquals(PlaybackStartPlan.RECONNECT_THEN_PLAY, SpotifyPlayPlanner.plan(false, true))

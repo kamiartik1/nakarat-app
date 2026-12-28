@@ -70,6 +70,19 @@ enum HiddenPlayerLogic {
     }
 }
 
+enum VinylSpin {
+    static let revolutionSeconds = 3.2
+    static let scanSuccessNanoseconds: UInt64 = 350_000_000
+
+    /// Degrees clockwise. Paused playback holds the last angle.
+    static func angle(base: Double, spinning: Bool, elapsedSeconds: Double) -> Double {
+        guard spinning else { return base.truncatingRemainder(dividingBy: 360) }
+        let advanced = base + max(0, elapsedSeconds) * (360 / revolutionSeconds)
+        let wrapped = advanced.truncatingRemainder(dividingBy: 360)
+        return wrapped < 0 ? wrapped + 360 : wrapped
+    }
+}
+
 enum PlaybackStartPlan: Equatable {
     case playOnRemote
     case reconnectThenPlay

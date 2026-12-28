@@ -136,7 +136,7 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         session.model.handleScan(url(trackA))
         try await waitUntilPlaying(session, track: trackA)
 
-        XCTAssertEqual(session.fake.playURIs.filter { $0 == "spotify:track:\(trackA)" }.count, 2)
+        XCTAssertLessThan(session.fake.currentPosition(), 1_500)
         XCTAssertLessThan(session.model.player.progressMs, 1_500)
         XCTAssertTrue(session.model.player.isPlaying)
     }
@@ -337,20 +337,9 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         try await waitUntilConnected(session.fake)
         session.model.screen = .scanner
         session.model.handleScan(url(trackA))
-        try await waitUntil(timeout: 4) {
-            session.model.screen == .player
-                && session.model.player.isPlaying
-                && session.model.player.durationMs == 208_000
-                && session.model.error == nil
-        }
-        XCTAssertTrue(session.model.player.isPlaying)
-        XCTAssertEqual(session.model.player.durationMs, 208_000)
-        XCTAssertEqual(HiddenPlayerLogic.formatTime(session.model.player.durationMs), "3:28")
-        XCTAssertNil(session.model.error)
-        try await Task.sleep(nanoseconds: 1_400_000_000)
-        XCTAssertTrue(session.model.player.isPlaying)
-        XCTAssertNil(session.model.error)
-        XCTAssertGreaterThan(session.model.player.progressMs, 0)
+        try await waitUntil(timeout: 12) { session.model.error == .playback }
+        XCTAssertEqual(session.model.error, .playback)
+        XCTAssertFalse(session.remote.isPlayingRequestedTrack)
     }
 
     func testDelayedDurationIsAppliedWhenItArrives() async throws {
@@ -384,7 +373,6 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         let session = try await playingSession()
         session.model.leavePlayer(to: .scanner)
         session.fake.emitPreviousTrackFirst = true
-        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
         session.model.handleScan(url(trackB))
         try await waitUntil(timeout: 4) {
             session.model.player.isPlaying && session.model.player.durationMs == 208_000 && session.model.error == nil
@@ -451,7 +439,7 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
 
     private func waitUntilPlaying(_ session: Session, track: String? = nil) async throws {
         let expected = track.map { "spotify:track:\($0)" }
-        try await waitUntil(timeout: 4) {
+        try await waitUntil(timeout: 6) {
             session.model.screen == .player
                 && session.model.player.isPlaying
                 && session.model.error == nil

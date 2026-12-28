@@ -29,7 +29,7 @@ struct RootView: View {
             }
         }
         .environment(\.copy, copy)
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: .trailing) {
             if UITestLaunch.isEnabled {
                 UITestScanInjector()
             }
@@ -620,11 +620,21 @@ struct ScannerScreen: View {
                 Spacer()
                 ViewfinderOverlay()
                 Spacer()
-                Text(model.resolving ? copy.resolving : copy.scannerHint)
-                    .font(Poppins.medium(16))
-                    .foregroundStyle(Brand.text)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+                if model.scanConfirmed {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 54, weight: .semibold))
+                        .foregroundStyle(Brand.teal)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("scan-success")
+                        .accessibilityLabel("scan-success")
+                }
+                if !model.scanConfirmed {
+                    Text(model.resolving ? copy.resolving : copy.scannerHint)
+                        .font(Poppins.medium(16))
+                        .foregroundStyle(Brand.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
                 if model.cameraDenied {
                     Text(copy.cameraDenied)
                         .font(Poppins.regular(13))
@@ -707,10 +717,13 @@ struct PlayerScreen: View {
                         active: model.player.isPlaying
                     )
                     .accessibilityIdentifier("player-status")
+                .accessibilityValue(model.lastScanSuccess ? "scan-success" : "")
                 }
                 Spacer()
                 ZStack {
                     VinylView(spinning: model.player.isPlaying, size: 292)
+                        .accessibilityIdentifier("player-vinyl")
+                        .accessibilityValue(model.player.isPlaying ? "spinning" : "held")
                     Button {
                         model.togglePlay()
                     } label: {

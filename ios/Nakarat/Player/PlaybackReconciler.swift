@@ -7,6 +7,8 @@ struct PlaybackObservation: Equatable {
     var isPaused: Bool
     var positionMs: Int
     var durationMs: Int
+    /// When this sample was taken. Progress between samples advances from this timestamp.
+    var sampledAtMs: Int = 0
 }
 
 enum PlaybackConfirmation: Equatable {
@@ -48,30 +50,20 @@ enum PlaybackReconciler {
         return observation.isPaused ? .requestedTrackPaused : .requestedTrackPlaying
     }
 
-    /// Playback counts as started when Spotify is not paused and the current track is the
-    /// scanned URI, or the first new track that started after our play call (a relink).
-    /// A later skip or autoplay URI is not accepted. The previous track still playing is not success.
+    /// Playback counts as started only when Spotify is playing the scanned card's track.
+    /// A callback for the previous track, or any other URI, is not success.
     static func playbackStarted(
         requestedURI: String,
         observation: PlaybackObservation?,
         trackURIBeforePlay: String?,
         acceptedRelinkURI: String? = nil
     ) -> Bool {
+        _ = (trackURIBeforePlay, acceptedRelinkURI)
         guard let observation, !observation.isPaused else { return false }
-        if confirm(requestedURI: requestedURI, observation: observation) == .requestedTrackPlaying {
-            return true
-        }
-        let observed = observation.trackURI.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !observed.isEmpty else { return false }
-        if let accepted = acceptedRelinkURI?.trimmingCharacters(in: .whitespacesAndNewlines), !accepted.isEmpty {
-            return trackID(from: observed) == trackID(from: accepted) || observed == accepted
-        }
-        let before = trackURIBeforePlay?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if before.isEmpty { return true }
-        return observed != before && trackID(from: observed) != trackID(from: before)
+        return confirm(requestedURI: requestedURI, observation: observation) == .requestedTrackPlaying
     }
 
-    /// Position and duration may be applied only for the requested track or the accepted relink.
+    /// Position and duration may be applied only for the scanned card's track.
     static func isAcceptedTrack(
         requestedURI: String,
         observation: PlaybackObservation,
@@ -79,19 +71,35 @@ enum PlaybackReconciler {
         acceptedRelinkURI: String?,
         alreadyConfirmed: Bool
     ) -> Bool {
-        if confirm(requestedURI: requestedURI, observation: observation) != .differentTrack,
-           confirm(requestedURI: requestedURI, observation: observation) != .unknown {
-            return true
-        }
-        let observed = observation.trackURI.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let accepted = acceptedRelinkURI?.trimmingCharacters(in: .whitespacesAndNewlines), !accepted.isEmpty {
-            return trackID(from: observed) == trackID(from: accepted) || observed == accepted
-        }
-        if alreadyConfirmed { return false }
-        let before = trackURIBeforePlay?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if observed.isEmpty { return false }
-        if before.isEmpty { return true }
-        return observed != before && trackID(from: observed) != trackID(from: before)
+        _ = (trackURIBeforePlay, acceptedRelinkURI, alreadyConfirmed)
+        let confirmation = confirm(requestedURI: requestedURI, observation: observation)
+        return confirmation == .requestedTrackPlaying || confirmation == .requestedTrackPaused
+    }
+
+    static func sameTrack(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let left = trackID(from: lhs), let right = trackID(from: rhs) else { return false }
+        return left == right
+    }
+
+    /// Advance a Spotify sample from its own timestamp. Never invent a reset to zero.
+    /// A sample taken while paused is never extrapolated, including the first playing
+    /// sample after resume: that position is the resume anchor.
+    static func livePositionMs(_ observation: PlaybackObservation, nowMs: Int) -> Int {
+        displayPositionMs(observation, previousPaused: false, nowMs: nowMs)
+    }
+
+    static func displayPositionMs(
+        _ observation: PlaybackObservation,
+        previousPaused: Bool,
+        nowMs: Int
+    ) -> Int {
+        let base = max(0, observation.positionMs)
+        if observation.isPaused || previousPaused { return base }
+        guard observation.sampledAtMs > 0 else { return base }
+        let elapsed = max(0, nowMs - observation.sampledAtMs)
+        let advanced = base + elapsed
+        guard observation.durationMs > 0 else { return advanced }
+        return min(observation.durationMs, advanced)
     }
 
     /// A play callback error is not a failure when Spotify is already playing the scanned track.

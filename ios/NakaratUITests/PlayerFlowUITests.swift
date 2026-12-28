@@ -200,6 +200,134 @@ final class PlayerFlowUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("ÇALIYOR"))
     }
 
+    func testSameCardRescanRestartsProgressAndDifferentCardSwitches() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        play.tap()
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+
+        let progress = app.staticTexts["player-progress"]
+        let duration = app.staticTexts["player-duration"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertTrue(duration.waitForExistence(timeout: 4))
+        let durationReady = NSPredicate(format: "label == %@", "3:28")
+        wait(for: [XCTNSPredicateExpectation(predicate: durationReady, object: duration)], timeout: 3)
+
+        let moved = expectation(description: "progress leaves the start")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+            if Self.seconds(progress.label) >= 1 { moved.fulfill() }
+        }
+        wait(for: [moved], timeout: 3)
+
+        app.buttons["player-scan-next"].tap()
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+        XCTAssertEqual(duration.label, "3:28")
+
+        app.buttons["player-scan-next"].tap()
+        let scanB = app.buttons["uitest-scan-b"]
+        XCTAssertTrue(scanB.waitForExistence(timeout: 4))
+        scanB.tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+    }
+
+    func testVideoSequenceReplayFromTheScreenRecording() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        play.tap()
+
+        let scanA = app.buttons["uitest-scan-a"]
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+        let success = app.descendants(matching: .any)["scan-success"]
+        let sawSuccessCheck = success.waitForExistence(timeout: 1)
+
+        let progress = app.staticTexts["player-progress"]
+        let duration = app.staticTexts["player-duration"]
+        let status = app.descendants(matching: .any)["player-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 6))
+        XCTAssertTrue(sawSuccessCheck || (status.value as? String) == "scan-success", "scan success check")
+        let vinyl = app.descendants(matching: .any)["player-vinyl"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertTrue(duration.waitForExistence(timeout: 4))
+        let durationReady = NSPredicate(format: "label == %@", "3:28")
+        wait(for: [XCTNSPredicateExpectation(predicate: durationReady, object: duration)], timeout: 2)
+        XCTAssertEqual(duration.label, "3:28")
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+        XCTAssertTrue(vinyl.waitForExistence(timeout: 2))
+        XCTAssertEqual(vinyl.value as? String, "spinning")
+
+        app.buttons["uitest-seek-17"].tap()
+        let nearSeventeen = NSPredicate(format: "label == %@ OR label == %@", "0:17", "0:18")
+        wait(for: [XCTNSPredicateExpectation(predicate: nearSeventeen, object: progress)], timeout: 3)
+
+        app.buttons["player-toggle"].tap()
+        let paused = NSPredicate(format: "label CONTAINS %@", "DURAKLATILDI")
+        wait(for: [XCTNSPredicateExpectation(predicate: paused, object: status)], timeout: 4)
+        let pausedAt = Self.seconds(progress.label)
+        XCTAssertGreaterThanOrEqual(pausedAt, 17)
+        XCTAssertLessThanOrEqual(pausedAt, 18)
+        XCTAssertEqual(vinyl.value as? String, "held")
+
+        app.buttons["player-toggle"].tap()
+        let playing = NSPredicate(format: "label CONTAINS %@", "ÇALIYOR")
+        wait(for: [XCTNSPredicateExpectation(predicate: playing, object: status)], timeout: 4)
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), pausedAt + 1)
+        XCTAssertGreaterThanOrEqual(Self.seconds(progress.label), pausedAt)
+        XCTAssertEqual(vinyl.value as? String, "spinning")
+
+        app.buttons["player-scan-next"].tap()
+        XCTAssertTrue(scanA.waitForExistence(timeout: 4))
+        scanA.tap()
+        XCTAssertTrue(success.waitForExistence(timeout: 1) || (status.value as? String) == "scan-success")
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+        XCTAssertEqual(duration.label, "3:28")
+
+        app.buttons["player-scan-next"].tap()
+        let scanB = app.buttons["uitest-scan-b"]
+        XCTAssertTrue(scanB.waitForExistence(timeout: 4))
+        scanB.tap()
+        XCTAssertTrue(success.waitForExistence(timeout: 1) || (status.value as? String) == "scan-success")
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+        wait(for: [XCTNSPredicateExpectation(predicate: durationReady, object: duration)], timeout: 2)
+        XCTAssertEqual(duration.label, "3:28")
+
+        app.buttons["player-toggle"].tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: paused, object: status)], timeout: 4)
+        let pausedB = progress.label
+        app.buttons["player-toggle"].tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: playing, object: status)], timeout: 4)
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), Self.seconds(pausedB) + 1)
+        XCTAssertGreaterThanOrEqual(Self.seconds(progress.label), Self.seconds(pausedB))
+
+        app.buttons["player-scan-next"].tap()
+        let scanC = app.buttons["uitest-scan-c"]
+        XCTAssertTrue(scanC.waitForExistence(timeout: 4))
+        scanC.tap()
+        XCTAssertTrue(success.waitForExistence(timeout: 1) || (status.value as? String) == "scan-success")
+        XCTAssertTrue(progress.waitForExistence(timeout: 6))
+        XCTAssertLessThanOrEqual(Self.seconds(progress.label), 2)
+        XCTAssertTrue(status.label.contains("ÇALIYOR"))
+        XCTAssertEqual(vinyl.value as? String, "spinning")
+    }
+
     private static func seconds(_ label: String) -> Int {
         let parts = label.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2 else { return -1 }

@@ -29,6 +29,7 @@ import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,6 +52,7 @@ data class PlayerUiState(
 
 data class SessionUiState(
     val resolvingScan: Boolean = false,
+    val scanConfirmed: Boolean = false,
     val scanError: ScanError? = null,
     val authInProgress: Boolean = false,
     val authError: Boolean = false,
@@ -346,33 +348,59 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
         scanJob = viewModelScope.launch {
             scanController.demoMode = settings.value.usesDemoPlayback
             scanController.screen = ScanScreen.SCANNER
-            _session.update { it.copy(resolvingScan = true, scanError = null, showNoDevice = false, playerError = null) }
+            _session.update {
+                it.copy(resolvingScan = true, scanConfirmed = false, scanError = null, showNoDevice = false, playerError = null)
+            }
             try {
-                scanController.handleScan(raw) {
+                var accepted = false
+                val playback = async {
+                    scanController.handleScan(raw) {
                     if (generation != playGeneration) return@handleScan
+                    accepted = true
                     currentTrackId = scanController.lastTrackId
                     lastPlayRequestTrackId = scanController.lastTrackId
                     _session.update {
                         it.copy(
                             resolvingScan = false,
-                            player = PlayerUiState(
-                                isPlaying = true,
-                                progressMs = 0L,
-                                durationMs = if (settings.value.usesDemoPlayback) {
-                                    HiddenPlayerLogic.DEMO_DURATION_MS.toLong()
-                                } else {
-                                    0L
-                                },
-                                demo = settings.value.usesDemoPlayback,
-                                busy = !settings.value.usesDemoPlayback,
-                            ),
+                            scanConfirmed = true,
+                            player = if (settings.value.usesDemoPlayback) {
+                                PlayerUiState(
+                                    isPlaying = true,
+                                    progressMs = 0L,
+                                    durationMs = HiddenPlayerLogic.DEMO_DURATION_MS.toLong(),
+                                    demo = true,
+                                    busy = false,
+                                )
+                            } else {
+                                it.player.copy(
+                                    isPlaying = spotify.snapshot.value.isPlaying,
+                                    progressMs = spotify.snapshot.value.progressMs.toLong(),
+                                    durationMs = spotify.snapshot.value.durationMs.toLong(),
+                                    demo = false,
+                                    busy = true,
+                                )
+                            },
                         )
                     }
-                    onReady()
                     if (!settings.value.usesDemoPlayback) {
                         startProgressLoop()
                     }
+                    }
                 }
+                while (!accepted && playback.isActive) {
+                    delay(10)
+                }
+                if (accepted && generation == playGeneration) {
+                    delay(com.nakarat.beta.player.VinylSpin.SCAN_SUCCESS_MS)
+                    if (generation == playGeneration &&
+                        _session.value.scanError == null &&
+                        scanController.screen == ScanScreen.PLAYER
+                    ) {
+                        onReady()
+                    }
+                }
+                playback.await()
+                _session.update { it.copy(scanConfirmed = false) }
                 if (generation != playGeneration) return@launch
                 val confirmed = requestedTrackConfirmedPlaying()
                 if (confirmed) {
@@ -416,7 +444,7 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (_: IOException) {
                 if (generation != playGeneration) return@launch
-                _session.update { it.copy(resolvingScan = false, scanError = ScanError.OFFLINE) }
+                _session.update { it.copy(resolvingScan = false, scanConfirmed = false, scanError = ScanError.OFFLINE) }
                 scanDebouncer.release()
             } catch (_: Exception) {
                 if (generation != playGeneration) return@launch
@@ -425,7 +453,7 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                     startProgressLoop()
                     return@launch
                 }
-                _session.update { it.copy(resolvingScan = false, scanError = ScanError.PLAYBACK_FAILED) }
+                _session.update { it.copy(resolvingScan = false, scanConfirmed = false, scanError = ScanError.PLAYBACK_FAILED) }
                 scanDebouncer.release()
             }
         }
@@ -454,7 +482,18 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
                     previewJob?.cancel()
                 } else {
                     spotify.resume()
-                    _session.update { it.copy(player = it.player.copy(isPlaying = true), playerError = null) }
+                    val snapshot = spotify.snapshot.value
+                    _session.update {
+                        it.copy(
+                            player = it.player.copy(
+                                isPlaying = snapshot.isPlaying,
+                                progressMs = snapshot.progressMs.toLong(),
+                                durationMs = snapshot.durationMs.toLong().takeIf { ms -> ms > 0 }
+                                    ?: it.player.durationMs,
+                            ),
+                            playerError = null,
+                        )
+                    }
                     startProgressLoop()
                     startPreviewWatchIfNeeded()
                 }

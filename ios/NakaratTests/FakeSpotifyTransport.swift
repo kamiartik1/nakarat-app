@@ -30,6 +30,8 @@ final class FakeSpotifyTransport: SpotifyTransport {
     /// Deliver each player-state event twice.
     var duplicatePlayerState = false
     var wakeStartsRequestedTrack = true
+    /// Play callback succeeds but Spotify stays on the previous track.
+    var dropPlayCalls = false
     /// Hold player state back so playback can succeed before duration arrives.
     var suppressPlayerState = false
     /// Spotify market relinking: player state reports this URI instead of the one that was played.
@@ -109,6 +111,7 @@ final class FakeSpotifyTransport: SpotifyTransport {
             try? await Task.sleep(nanoseconds: playStartDelayNanoseconds)
         }
         previousURI = currentURI
+        if dropPlayCalls { return nil }
         startTrack(uri)
         if emitPreviousTrackFirst, let previousURI {
             deliver(PlaybackObservation(
@@ -219,6 +222,13 @@ final class FakeSpotifyTransport: SpotifyTransport {
     func finishTrack() {
         positionAnchorMs = durationMs
         isPaused = true
+        publishState()
+    }
+
+    /// Place the fake song at a known position, as if it had already been playing.
+    func jumpPlayback(toMs positionMs: Int) {
+        positionAnchorMs = max(0, positionMs)
+        positionAnchorAt = Date()
         publishState()
     }
 

@@ -87,11 +87,16 @@ class ScanPlaybackController(
             }
 
             lastTrackId = trackId
-            player = HiddenPlaybackSnapshot(
-                isPlaying = true,
-                progressMs = 0,
-                durationMs = if (demoMode) HiddenPlayerLogic.DEMO_DURATION_MS else 0,
-            )
+            com.nakarat.beta.spotify.PlaybackDiagnostics.record("scan scanned=$trackId requested=spotify:track:$trackId")
+            player = if (demoMode) {
+                HiddenPlaybackSnapshot(
+                    isPlaying = true,
+                    progressMs = 0,
+                    durationMs = HiddenPlayerLogic.DEMO_DURATION_MS,
+                )
+            } else {
+                remote.snapshot.value
+            }
             screen = ScanScreen.PLAYER
             onPlayerOpened()
 

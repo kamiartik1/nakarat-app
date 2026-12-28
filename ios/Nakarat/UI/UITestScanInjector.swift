@@ -14,6 +14,14 @@ struct UITestScanInjector: View {
                 inject("11dFghVXANMlKmJXsNCbNl")
             }
             .accessibilityIdentifier("uitest-scan-b")
+            Button("Scan C") {
+                inject("7ouMYWpwJ422jRcDASZB7P")
+            }
+            .accessibilityIdentifier("uitest-scan-c")
+            Button("Seek 17") {
+                UITestSpotifyTransport.shared.jumpPlayback(toMs: 17_000)
+            }
+            .accessibilityIdentifier("uitest-seek-17")
             Button("Finish") {
                 UITestSpotifyTransport.shared.finishTrack()
             }

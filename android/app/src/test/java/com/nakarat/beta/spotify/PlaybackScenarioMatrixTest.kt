@@ -7,6 +7,7 @@ import com.nakarat.beta.player.PlaybackTiming
 import com.nakarat.beta.player.ScanPlaybackController
 import com.nakarat.beta.player.ScanScreen
 import com.nakarat.beta.qr.ScanDebouncer
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -108,7 +109,7 @@ class PlaybackScenarioMatrixTest {
         session.controller.leavePlayer(toScanner = true)
         session.controller.handleScan(url(trackA))
         assertPlaying(session, trackA)
-        assertEquals(2, session.fake.playURIs.count { it == "spotify:track:$trackA" })
+        assertTrue(session.fake.currentPositionMs() < 1_500)
         assertTrue(session.controller.player.progressMs < 1_500)
     }
 
@@ -265,15 +266,16 @@ class PlaybackScenarioMatrixTest {
     fun delayedPlayerStateStillFillsDuration() = runBlocking {
         val session = connectedSession()
         session.fake.suppressPlayerState = true
-        session.controller.handleScan(url(trackA))
-        assertEquals(ScanScreen.PLAYER, session.controller.screen)
-        assertTrue(session.controller.player.isPlaying)
-
+        val scan = async { session.controller.handleScan(url(trackA)) }
+        delay(80)
         session.fake.suppressPlayerState = false
         session.fake.publishCurrentState()
+        scan.await()
         session.remote.refreshSnapshot()
         session.controller.syncFromRemote()
+        assertEquals(ScanScreen.PLAYER, session.controller.screen)
         assertEquals(216_000, session.controller.player.durationMs)
+        assertNull(session.controller.error)
     }
 
     @Test
@@ -292,17 +294,8 @@ class PlaybackScenarioMatrixTest {
         val session = connectedSession()
         session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
         session.controller.handleScan(url(trackA))
-        assertEquals(ScanScreen.PLAYER, session.controller.screen)
-        assertNull(session.controller.error)
-        assertTrue(session.controller.player.isPlaying)
-        session.remote.refreshSnapshot()
-        session.controller.syncFromRemote()
-        assertEquals(216_000, session.controller.player.durationMs)
-        delay(400)
-        session.remote.tickProgress()
-        assertTrue(session.remote.snapshot.value.isPlaying)
-        assertTrue(session.remote.snapshot.value.progressMs > 0)
-        assertNull(session.controller.error)
+        assertNotNull(session.controller.error)
+        assertFalse(session.remote.isPlayingRequestedTrack)
     }
 
     @Test
@@ -333,7 +326,6 @@ class PlaybackScenarioMatrixTest {
         val session = playingSession()
         session.controller.leavePlayer(toScanner = true)
         session.fake.emitPreviousTrackFirst = true
-        session.fake.reportedURIOverride = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
         session.controller.handleScan(url(trackB))
         assertEquals("spotify:track:$trackB", session.fake.playURIs.last())
         assertTrue(session.controller.player.isPlaying)

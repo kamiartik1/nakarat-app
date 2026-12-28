@@ -53,6 +53,8 @@ final class AppModel: ObservableObject {
     @Published var onboarded: Bool
     @Published var error: UserFacingError?
     @Published var resolving = false
+    @Published var scanConfirmed = false
+    @Published var lastScanSuccess = false
     @Published var torchOn = false
     @Published var privacyOpen = false
     @Published var diagnosticsOpen = false
@@ -312,11 +314,9 @@ final class AppModel: ObservableObject {
                     }
                 } else {
                     try await spotify.resume()
-                    player.isPlaying = spotify.snapshot.isPlaying
-                    progressAnchorMs = player.progressMs
-                    progressAnchorDate = Date()
+                    // Anchor to Spotify's reported position. Do not keep extrapolating from the pause.
+                    adoptPlaybackSnapshot(spotify.snapshot)
                     if player.isPlaying {
-                        startProgressTicker()
                         armPreviewStop()
                     }
                 }
@@ -387,8 +387,12 @@ final class AppModel: ObservableObject {
 
     private func resolveAndPlay(_ raw: String, requestID: Int) async {
         resolving = true
+        scanConfirmed = false
         error = nil
-        defer { resolving = false }
+        defer {
+            resolving = false
+            scanConfirmed = false
+        }
 
         let parsed = QrTrackParser.parsePayload(raw)
         let trackId: String?
@@ -416,8 +420,32 @@ final class AppModel: ObservableObject {
         }
 
         guard requestID == playRequestID, screen == .scanner else { return }
-        player = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: demoMode ? HiddenPlayerLogic.demoDurationMs : 0)
+        PlaybackDiagnostics.shared.record("scan scanned=\(trackId) requested=spotify:track:\(trackId)")
+        scanConfirmed = true
+        lastScanSuccess = true
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if demoMode {
+            player = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: HiddenPlayerLogic.demoDurationMs)
+        } else {
+            player = spotify.snapshot
+        }
+        // Start the song immediately. The scanner checkmark runs in parallel and does not delay play.
+        let playback = Task { () -> Error? in
+            if self.demoMode { return nil }
+            do {
+                try await self.spotify.play(trackId: trackId)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        try? await Task.sleep(nanoseconds: VinylSpin.scanSuccessNanoseconds)
+        guard requestID == playRequestID, screen == .scanner else {
+            playback.cancel()
+            return
+        }
         screen = .player
+        scanConfirmed = false
 
         if demoMode {
             startDemoLoop()
@@ -430,14 +458,11 @@ final class AppModel: ObservableObject {
         }
 
         do {
-            try await spotify.play(trackId: trackId)
-            guard requestID == playRequestID, screen == .player else { return }
-            if spotify.snapshot.durationMs > 0 {
-                adoptPlaybackSnapshot(spotify.snapshot)
-            } else {
-                player.isPlaying = true
-                startProgressTicker()
+            if let playError = await playback.value {
+                throw playError
             }
+            guard requestID == playRequestID, screen == .player else { return }
+            adoptPlaybackSnapshot(spotify.snapshot)
             error = nil
             armPreviewStop()
         } catch {
@@ -512,9 +537,14 @@ final class AppModel: ObservableObject {
     private func startProgressTicker() {
         progressTask?.cancel()
         progressTask = Task { [weak self] in
+            var ticks = 0
             while let self, !Task.isCancelled, self.player.isPlaying, self.screen == .player {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard !Task.isCancelled, self.player.isPlaying else { return }
+                ticks += 1
+                if ticks % 4 == 0 {
+                    self.spotify.refreshSnapshot()
+                }
                 let elapsed = Int(Date().timeIntervalSince(self.progressAnchorDate) * 1000)
                 self.player.progressMs = HiddenPlayerLogic.interpolatedProgress(
                     anchorMs: self.progressAnchorMs,

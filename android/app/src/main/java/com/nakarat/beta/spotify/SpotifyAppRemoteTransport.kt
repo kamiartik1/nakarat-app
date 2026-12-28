@@ -218,6 +218,7 @@ class SpotifyAppRemoteTransport(
             isPaused = state.isPaused,
             positionMs = state.playbackPosition.toInt(),
             durationMs = track.duration.toInt(),
+            sampledAtMs = System.currentTimeMillis(),
         )
     }
 

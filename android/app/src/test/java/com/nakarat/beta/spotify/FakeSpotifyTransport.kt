@@ -30,6 +30,7 @@ class FakeSpotifyTransport : SpotifyTransport {
         private set
     var durationMs = 216_000
     var lateFailureAfterConfirm = false
+    var dropPlayCalls = false
     var playStartDelayMs = 0L
     var statePublishDelayMs = 0L
     var duplicatePlayerState = false
@@ -101,6 +102,7 @@ class FakeSpotifyTransport : SpotifyTransport {
             kotlinx.coroutines.delay(playStartDelayMs)
         }
         previousURI = currentURI
+        if (dropPlayCalls) return null
         startTrack(uri)
         if (emitPreviousTrackFirst) {
             previousURI?.let { previous ->
@@ -144,11 +146,22 @@ class FakeSpotifyTransport : SpotifyTransport {
         publishState()
     }
 
-    override suspend fun seekToStart() = Unit
+    override suspend fun seekToStart() {
+        positionAnchorMs = 0
+        positionAnchorAt = System.currentTimeMillis()
+        isPaused = false
+        publishState()
+    }
 
     override suspend fun fetchPlayerState(): PlaybackObservation? = observation()
 
     fun currentPositionMs(): Int = currentPosition()
+
+    fun jumpPlayback(toMs: Int) {
+        positionAnchorMs = toMs.coerceAtLeast(0)
+        positionAnchorAt = System.currentTimeMillis()
+        publishState()
+    }
 
     override fun subscribeToPlayerState() {
         if (subscribed) return

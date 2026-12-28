@@ -64,6 +64,12 @@ final class HiddenPlayerLogicTests: XCTestCase {
         XCTAssertEqual(HiddenPlayerLogic.statusLabel(isPlaying: false, playing: "PLAY", paused: "PAUSE"), "PAUSE")
     }
 
+    func testVinylHoldsAngleWhenPausedAndAdvancesWhenPlaying() {
+        XCTAssertEqual(VinylSpin.angle(base: 40, spinning: false, elapsedSeconds: 2), 40, accuracy: 0.01)
+        XCTAssertEqual(VinylSpin.angle(base: 0, spinning: true, elapsedSeconds: 1.6), 180, accuracy: 0.01)
+        XCTAssertEqual(VinylSpin.scanSuccessNanoseconds, 350_000_000)
+    }
+
     func testPlayPlannerPrefersLiveRemoteThenReconnectThenWake() {
         XCTAssertEqual(SpotifyPlayPlanner.plan(isRemoteConnected: true, hasAccessToken: true), .playOnRemote)
         XCTAssertEqual(SpotifyPlayPlanner.plan(isRemoteConnected: false, hasAccessToken: true), .reconnectThenPlay)

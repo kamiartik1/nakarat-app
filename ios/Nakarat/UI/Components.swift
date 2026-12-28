@@ -203,77 +203,90 @@ struct VinylView: View {
     var spinning: Bool = false
     var size: CGFloat = 286
 
-    @State private var rotation: Double = 0
+    @State private var heldAngle: Double = 0
+    @State private var spinStartedAt: Date?
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            Color(red: 122 / 255, green: 62 / 255, blue: 42 / 255).opacity(0.55),
-                            Brand.crimson.opacity(0.08),
-                            .clear,
-                        ],
-                        center: .center,
-                        startRadius: 20,
-                        endRadius: size * 0.7
-                    )
-                )
-                .frame(width: size * 1.2, height: size * 1.2)
-                .offset(y: 10)
-
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !spinning)) { timeline in
+            let angle = VinylSpin.angle(
+                base: heldAngle,
+                spinning: spinStartedAt != nil,
+                elapsedSeconds: spinStartedAt.map { timeline.date.timeIntervalSince($0) } ?? 0
+            )
             ZStack {
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(red: 28 / 255, green: 24 / 255, blue: 38 / 255),
-                                Color(red: 18 / 255, green: 16 / 255, blue: 26 / 255),
-                                Color(red: 11 / 255, green: 9 / 255, blue: 17 / 255),
+                                Color(red: 122 / 255, green: 62 / 255, blue: 42 / 255).opacity(0.55),
+                                Brand.crimson.opacity(0.08),
+                                .clear,
                             ],
                             center: .center,
-                            startRadius: 10,
-                            endRadius: size / 2
+                            startRadius: 20,
+                            endRadius: size * 0.7
                         )
                     )
-                ForEach(0..<28, id: \.self) { index in
+                    .frame(width: size * 1.2, height: size * 1.2)
+                    .offset(y: 10)
+
+                ZStack {
                     Circle()
-                        .stroke(
-                            index % 5 == 0 ? Color.white.opacity(0.08) : Color.white.opacity(0.035),
-                            lineWidth: 1
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color(red: 28 / 255, green: 24 / 255, blue: 38 / 255),
+                                    Color(red: 18 / 255, green: 16 / 255, blue: 26 / 255),
+                                    Color(red: 11 / 255, green: 9 / 255, blue: 17 / 255),
+                                ],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: size / 2
+                            )
                         )
-                        .padding(CGFloat(10 + index * 5))
+                    ForEach(0..<28, id: \.self) { index in
+                        Circle()
+                            .stroke(
+                                index % 5 == 0 ? Color.white.opacity(0.08) : Color.white.opacity(0.035),
+                                lineWidth: 1
+                            )
+                            .padding(CGFloat(10 + index * 5))
+                    }
+                    Circle()
+                        .stroke(Brand.amber.opacity(0.42), lineWidth: 2.2)
+                        .padding(4)
+                    Circle()
+                        .stroke(Brand.amber.opacity(0.5), lineWidth: 1.6)
+                        .frame(width: size * 0.40, height: size * 0.40)
+                    Circle()
+                        .fill(Brand.crimson)
+                        .frame(width: size * 0.325, height: size * 0.325)
+                    Capsule()
+                        .fill(Brand.amber.opacity(0.9))
+                        .frame(width: 7, height: 18)
+                        .offset(y: -(size * 0.42))
                 }
-                Circle()
-                    .stroke(Brand.amber.opacity(0.42), lineWidth: 2.2)
-                    .padding(4)
-                Circle()
-                    .stroke(Brand.amber.opacity(0.5), lineWidth: 1.6)
-                    .frame(width: size * 0.40, height: size * 0.40)
-                Circle()
-                    .fill(Brand.crimson)
-                    .frame(width: size * 0.325, height: size * 0.325)
+                .frame(width: size, height: size)
+                .rotationEffect(.degrees(angle))
+                .shadow(color: .black.opacity(0.45), radius: 22, y: 16)
             }
             .frame(width: size, height: size)
-            .rotationEffect(.degrees(rotation))
-            .shadow(color: .black.opacity(0.45), radius: 22, y: 16)
         }
-        .frame(width: size, height: size)
-        .onAppear { spinIfNeeded() }
-        .onChangeCompat(of: spinning) { _ in spinIfNeeded() }
+        .onAppear { syncSpin(spinning) }
+        .onChangeCompat(of: spinning) { playing in
+            if !playing {
+                heldAngle = VinylSpin.angle(
+                    base: heldAngle,
+                    spinning: spinStartedAt != nil,
+                    elapsedSeconds: spinStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+                )
+            }
+            syncSpin(playing)
+        }
     }
 
-    private func spinIfNeeded() {
-        if spinning {
-            withAnimation(.linear(duration: 3.2).repeatForever(autoreverses: false)) {
-                rotation = 360
-            }
-        } else {
-            withAnimation(.easeOut(duration: 0.2)) {
-                rotation = 0
-            }
-        }
+    private func syncSpin(_ playing: Bool) {
+        spinStartedAt = playing ? Date() : nil
     }
 }
 

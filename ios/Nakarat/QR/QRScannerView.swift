@@ -31,6 +31,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     private var device: AVCaptureDevice?
     private var configured = false
     private var requestingAccess = false
+    private var acceptCodes = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -40,6 +41,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        acceptCodes = false
         refreshAuthorization()
     }
 
@@ -50,6 +52,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        acceptCodes = false
         sessionQueue.async { [weak self] in
             self?.session.stopRunning()
         }
@@ -97,6 +100,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
                 if !self.session.isRunning {
                     self.session.startRunning()
                 }
+                DispatchQueue.main.async { self.acceptCodes = true }
                 return
             }
             self.session.beginConfiguration()
@@ -124,6 +128,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
             self.session.commitConfiguration()
             self.configured = true
             self.session.startRunning()
+            DispatchQueue.main.async { self.acceptCodes = true }
 
             DispatchQueue.main.async {
                 let layer = AVCaptureVideoPreviewLayer(session: self.session)
@@ -140,7 +145,9 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+        guard acceptCodes,
+              session.isRunning,
+              let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               object.type == .qr,
               let value = object.stringValue,
               !value.isEmpty

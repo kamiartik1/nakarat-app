@@ -183,7 +183,8 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
             trackURI: state.track.uri,
             isPaused: state.isPaused,
             positionMs: Int(state.playbackPosition),
-            durationMs: Int(state.track.duration)
+            durationMs: Int(state.track.duration),
+            sampledAtMs: Int(Date().timeIntervalSince1970 * 1000)
         )
     }
 }

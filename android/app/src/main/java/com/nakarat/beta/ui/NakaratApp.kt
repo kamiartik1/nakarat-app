@@ -200,6 +200,7 @@ fun NakaratApp(
                     connected = settings.isSpotifyConnected,
                     demo = settings.demoMode,
                     resolving = session.resolvingScan,
+                    scanConfirmed = session.scanConfirmed,
                     error = session.scanError,
                     showNoDevice = session.showNoDevice,
                     onClose = { nav.popBackStack() },

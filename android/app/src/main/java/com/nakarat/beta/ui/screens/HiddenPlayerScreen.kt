@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nakarat.beta.NakaratViewModel
@@ -102,7 +104,14 @@ fun HiddenPlayerScreen(
                 }
             }
             Spacer(Modifier.weight(1f))
-            VinylRecord(size = 292.dp, spinning = player.isPlaying, goldRings = true) {
+            VinylRecord(
+                modifier = Modifier.semantics {
+                    contentDescription = if (player.isPlaying) "spinning" else "held"
+                },
+                size = 292.dp,
+                spinning = player.isPlaying,
+                goldRings = true,
+            ) {
                 Box(
                     Modifier
                         .size(92.dp)

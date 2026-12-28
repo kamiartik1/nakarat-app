@@ -127,8 +127,12 @@ final class ReviewFixTests: XCTestCase {
         let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
         fake.connect()
         try await waitUntilConnected(fake)
-        try await remote.play(trackId: trackA)
-        XCTAssertTrue(remote.isPlaybackConfirmed)
+        do {
+            try await remote.play(trackId: trackA)
+            XCTFail("A different reported URI must not confirm the scanned track")
+        } catch {
+            XCTAssertFalse(remote.isPlayingRequestedTrack)
+        }
         let duration = remote.snapshot.durationMs
 
         fake.emit(PlaybackObservation(
@@ -141,7 +145,7 @@ final class ReviewFixTests: XCTestCase {
 
         XCTAssertEqual(remote.snapshot.durationMs, duration)
         XCTAssertLessThan(remote.snapshot.progressMs, 5_000)
-        XCTAssertTrue(remote.snapshot.isPlaying)
+        XCTAssertFalse(remote.isPlayingRequestedTrack)
     }
 
     func testAuthErrorMapping() {

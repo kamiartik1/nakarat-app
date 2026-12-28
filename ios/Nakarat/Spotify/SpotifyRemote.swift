@@ -235,7 +235,6 @@ final class SpotifyRemote: ObservableObject {
         trackURIBeforePlay = nil
         acceptedRelinkURI = nil
         settleUntil = Date().addingTimeInterval(timing.settleSeconds)
-        snapshot = HiddenPlaybackSnapshot(isPlaying: true, progressMs: 0, durationMs: 0)
         PlaybackDiagnostics.shared.record("play requested \(uri)")
         defer {
             if epoch == playEpoch {
@@ -247,7 +246,9 @@ final class SpotifyRemote: ObservableObject {
         advance(.scan(connected: transport.isConnected, hasToken: hasAccessToken))
 
         do {
-            if transport.isConnected {
+            if transport.isConnected, await restartIfSameTrack(uri, epoch: epoch) {
+                // Same card: seek to the start so audio and the player UI match.
+            } else if transport.isConnected {
                 try await playAndConfirm(uri, epoch: epoch)
             } else if hasAccessToken, await connectAndWait(timeoutSeconds: timing.connectProbeSeconds) {
                 advance(.connectSucceeded)
@@ -259,13 +260,18 @@ final class SpotifyRemote: ObservableObject {
                 try await wakeAndConfirm(uri, epoch: epoch)
             }
             guard epoch == playEpoch else { return }
+            let matched = await waitForRequestedTrack(uri, timeoutSeconds: timing.confirmSeconds)
+            guard matched || isPlayingRequestedTrack else {
+                throw SpotifyRemoteError.playFailed
+            }
             markConfirmed(epoch)
             await readPlayerStateOnce()
+            await pollDurationIfNeeded()
         } catch {
             guard epoch == playEpoch else { return }
-            let alreadyPlaying = isPlaybackConfirmed
+            let alreadyPlaying = isPlayingRequestedTrack
             let confirmedLater = await waitForPlaybackStarted(uri, timeoutSeconds: timing.failureWindowSeconds)
-            if alreadyPlaying || confirmedLater || sawPlayingState {
+            if alreadyPlaying || confirmedLater {
                 markConfirmed(epoch)
                 await readPlayerStateOnce()
                 return
@@ -273,7 +279,7 @@ final class SpotifyRemote: ObservableObject {
             if phase != .failed {
                 advance(.retriesExhausted)
             }
-            snapshot.isPlaying = false
+            await readPlayerStateOnce()
             PlaybackDiagnostics.shared.record("play failed \(error.localizedDescription)")
             throw error
         }
@@ -398,6 +404,51 @@ final class SpotifyRemote: ObservableObject {
         )
     }
 
+    private func restartIfSameTrack(_ uri: String, epoch: Int) async -> Bool {
+        guard let current = await transport.fetchPlayerState(), PlaybackReconciler.sameTrack(current.trackURI, uri) else {
+            return false
+        }
+        PlaybackDiagnostics.shared.record("scan same track restart requested=\(uri) reported=\(current.trackURI) pos=\(current.positionMs)")
+        do {
+            try await transport.seekToStart()
+            if current.isPaused {
+                try await transport.resume()
+            }
+        } catch {
+            return false
+        }
+        let restarted = await waitUntil(epoch: epoch, timeoutSeconds: timing.confirmSeconds) {
+            guard let state = await self.transport.fetchPlayerState() else { return false }
+            self.apply(state)
+            return PlaybackReconciler.sameTrack(state.trackURI, uri)
+                && !state.isPaused
+                && state.positionMs < 2_500
+        }
+        return restarted
+    }
+
+    private func pollDurationIfNeeded() async {
+        guard snapshot.durationMs == 0 else { return }
+        let deadline = Date().addingTimeInterval(1.0)
+        while Date() < deadline, snapshot.durationMs == 0 {
+            if let observation = await transport.fetchPlayerState() {
+                apply(observation)
+            }
+            if snapshot.durationMs > 0 { return }
+            try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+        }
+    }
+
+    private func waitUntil(epoch: Int, timeoutSeconds: Double, condition: () async -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            if epoch != playEpoch { return false }
+            if await condition() { return true }
+            try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+        }
+        return await condition()
+    }
+
     func refreshSnapshot() {
         guard transport.isConnected else { return }
         subscribeOnce()
@@ -459,7 +510,7 @@ final class SpotifyRemote: ObservableObject {
             phase = .confirmingPlayback
             let window = lastCallbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
             let confirmed = await waitForPlaybackStarted(uri, timeoutSeconds: window)
-            if confirmed || isPlaybackConfirmed || !lastCallbackFailed {
+            if confirmed || isPlayingRequestedTrack {
                 return
             }
             if attempt == PlaybackReconciler.maxAttempts { break }
@@ -477,9 +528,9 @@ final class SpotifyRemote: ObservableObject {
             return
         }
 
-        let playingNow = isPlaybackConfirmed
+        let playingNow = isPlayingRequestedTrack
         let playingLater = await waitForPlaybackStarted(uri, timeoutSeconds: timing.failureWindowSeconds)
-        if playingNow || playingLater || !lastCallbackFailed {
+        if playingNow || playingLater {
             return
         }
         if isStale(epoch) { return }
@@ -563,7 +614,7 @@ final class SpotifyRemote: ObservableObject {
                     uri,
                     timeoutSeconds: callbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
                 )
-                if playingAfterRetry || playingAfterWait || !callbackFailed {
+                if playingAfterRetry || playingAfterWait {
                     return
                 }
             }
@@ -666,7 +717,7 @@ final class SpotifyRemote: ObservableObject {
     private func apply(_ observation: PlaybackObservation, serial: Int? = nil) {
         if let serial, serial != commandSerial { return }
         PlaybackDiagnostics.shared.record(
-            "playerState uri=\(observation.trackURI) paused=\(observation.isPaused) pos=\(observation.positionMs) dur=\(observation.durationMs)"
+            "playerState requested=\(requestedTrackURI ?? "-") reported=\(observation.trackURI) paused=\(observation.isPaused) pos=\(observation.positionMs) dur=\(observation.durationMs)"
         )
         guard let requested = requestedTrackURI else {
             lastObservation = observation
@@ -698,6 +749,7 @@ final class SpotifyRemote: ObservableObject {
                 acceptedRelinkURI = observation.trackURI
             }
         }
+        let previousPaused = lastObservation?.isPaused == true || expectPaused
         lastObservation = observation
         let inSettle = Date() < settleUntil
         let pausedForUI: Bool
@@ -709,7 +761,24 @@ final class SpotifyRemote: ObservableObject {
             pausedForUI = observation.isPaused
         }
         let duration = observation.durationMs > 0 ? observation.durationMs : snapshot.durationMs
-        let position = observation.positionMs > 0 || observation.durationMs > 0 ? observation.positionMs : snapshot.progressMs
+        let nowMs = Int(Date().timeIntervalSince1970 * 1000)
+        let sampled = observation.sampledAtMs > 0 ? observation : {
+            var copy = observation
+            copy.sampledAtMs = nowMs
+            return copy
+        }()
+        let live = PlaybackReconciler.displayPositionMs(
+            PlaybackObservation(
+                trackURI: sampled.trackURI,
+                isPaused: pausedForUI,
+                positionMs: sampled.positionMs,
+                durationMs: duration,
+                sampledAtMs: sampled.sampledAtMs
+            ),
+            previousPaused: previousPaused && !pausedForUI,
+            nowMs: nowMs
+        )
+        let position = live > 0 || observation.durationMs > 0 ? live : snapshot.progressMs
         snapshot = HiddenPlayerLogic.snapshot(
             isPaused: pausedForUI,
             positionMs: max(0, position),

@@ -110,7 +110,7 @@ class PlaybackReconcilerTest {
             durationMs = 208000,
         )
         assertEquals(PlaybackConfirmation.DIFFERENT_TRACK, PlaybackReconciler.confirm(requested, observation))
-        assertTrue(
+        assertFalse(
             PlaybackReconciler.playbackStarted(
                 requested,
                 observation,
@@ -141,7 +141,7 @@ class PlaybackReconcilerTest {
     @Test
     fun skipAfterAcceptedRelinkIsNotTreatedAsStarted() {
         val relink = "spotify:track:7ouMYWpwJ422jRcDASZB7P"
-        assertTrue(
+        assertFalse(
             PlaybackReconciler.playbackStarted(
                 requested,
                 PlaybackObservation(relink, isPaused = false, positionMs = 800, durationMs = 208000),
@@ -161,5 +161,14 @@ class PlaybackReconcilerTest {
                 relink,
             ),
         )
+    }
+
+    @Test
+    fun resumeDoesNotExtrapolateFromThePausedSample() {
+        val paused = PlaybackObservation(requested, isPaused = true, positionMs = 17_000, durationMs = 208_000, sampledAtMs = 1_000L)
+        assertEquals(17_000, PlaybackReconciler.livePositionMs(paused, 3_000L))
+        val resumed = PlaybackObservation(requested, isPaused = false, positionMs = 17_000, durationMs = 208_000, sampledAtMs = 1_000L)
+        assertEquals(17_000, PlaybackReconciler.displayPositionMs(resumed, previousPaused = true, nowMs = 3_000L))
+        assertEquals(19_000, PlaybackReconciler.displayPositionMs(resumed, previousPaused = false, nowMs = 3_000L))
     }
 }

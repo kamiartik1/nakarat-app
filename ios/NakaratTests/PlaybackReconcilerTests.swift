@@ -103,7 +103,7 @@ final class PlaybackReconcilerTests: XCTestCase {
             PlaybackReconciler.confirm(requestedURI: requested, observation: observation),
             .differentTrack
         )
-        XCTAssertTrue(
+        XCTAssertFalse(
             PlaybackReconciler.playbackStarted(
                 requestedURI: requested,
                 observation: observation,
@@ -138,7 +138,7 @@ final class PlaybackReconcilerTests: XCTestCase {
             positionMs: 2000,
             durationMs: 180000
         )
-        XCTAssertTrue(
+        XCTAssertFalse(
             PlaybackReconciler.playbackStarted(
                 requestedURI: requested,
                 observation: PlaybackObservation(
@@ -157,6 +157,33 @@ final class PlaybackReconcilerTests: XCTestCase {
                 trackURIBeforePlay: "spotify:track:11dFghVXANMlKmJXsNCbNl",
                 acceptedRelinkURI: relink
             )
+        )
+    }
+
+    func testResumeDoesNotExtrapolateFromThePausedSample() {
+        let paused = PlaybackObservation(
+            trackURI: requested,
+            isPaused: true,
+            positionMs: 17_000,
+            durationMs: 208_000,
+            sampledAtMs: 1_000
+        )
+        XCTAssertEqual(PlaybackReconciler.livePositionMs(paused, nowMs: 3_000), 17_000)
+
+        let resumed = PlaybackObservation(
+            trackURI: requested,
+            isPaused: false,
+            positionMs: 17_000,
+            durationMs: 208_000,
+            sampledAtMs: 1_000
+        )
+        XCTAssertEqual(
+            PlaybackReconciler.displayPositionMs(resumed, previousPaused: true, nowMs: 3_000),
+            17_000
+        )
+        XCTAssertEqual(
+            PlaybackReconciler.displayPositionMs(resumed, previousPaused: false, nowMs: 3_000),
+            19_000
         )
     }
 }
