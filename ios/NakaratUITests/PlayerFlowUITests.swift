@@ -84,11 +84,8 @@ final class PlayerFlowUITests: XCTestCase {
         let rulesURL = "https://nakarat-6317.apps.grok.bot/nasil-oynanir"
         let play = app.buttons["home-play"]
         XCTAssertTrue(play.waitForExistence(timeout: 8))
-
-        app.buttons["home-rules-link"].tap()
-        XCTAssertTrue(app.staticTexts["opened-rules-url"].waitForExistence(timeout: 2))
-        XCTAssertEqual(app.staticTexts["opened-rules-url"].label, rulesURL)
-        XCTAssertTrue(play.exists)
+        XCTAssertFalse(app.buttons["home-rules-link"].exists)
+        XCTAssertTrue(app.buttons["Kurallar ve Daha Fazlası"].exists)
 
         app.buttons["Kurallar ve Daha Fazlası"].tap()
         let fullRules = app.buttons["rules-full"]

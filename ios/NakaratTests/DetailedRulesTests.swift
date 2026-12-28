@@ -34,7 +34,7 @@ final class DetailedRulesTests: XCTestCase {
 
     func testEachEntryPointOpensTheRulesURLAndKeepsTheScreen() {
         let model = AppModel()
-        for screen in [Screen.rules, .home, .player, .settings] {
+        for screen in [Screen.rules, .player, .settings] {
             model.screen = screen
             model.openDetailedRules()
             XCTAssertEqual(model.lastOpenedRulesURL, DetailedRules.url)

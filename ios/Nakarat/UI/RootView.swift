@@ -439,19 +439,6 @@ struct HomeScreen: View {
                 PrimaryButton(title: copy.homePlay, accessibilityID: "home-play") {
                     model.openScanner()
                 }
-                Button {
-                    model.openDetailedRules()
-                } label: {
-                    Text("?")
-                        .font(Poppins.semibold(15))
-                        .foregroundStyle(Brand.muted)
-                        .frame(width: 28, height: 28)
-                        .overlay(Circle().stroke(Brand.muted.opacity(0.7), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(copy.homeRulesLink)
-                .accessibilityIdentifier("home-rules-link")
-                .padding(.top, 8)
                 HStack(spacing: 10) {
                     SecondaryButton(title: copy.homeRules) {
                         model.screen = .rules

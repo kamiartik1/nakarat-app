@@ -187,7 +187,6 @@ fun NakaratApp(
                     onRules = { nav.navigate(Routes.Rules) },
                     onSettings = { nav.navigate(Routes.Settings) },
                     onDiagnostics = { diagnosticsOpen = true },
-                    onReadFullRules = { viewModel.openDetailedRules(it) },
                 )
             }
             composable(Routes.Scanner) {
@@ -610,10 +609,8 @@ private fun HomeScreen(
     onRules: () -> Unit,
     onSettings: () -> Unit,
     onDiagnostics: () -> Unit,
-    onReadFullRules: (android.content.Context) -> Unit,
 ) {
     val copy = LocalCopy.current
-    val context = LocalContext.current
     NakaratBackground {
         Column(
             Modifier
@@ -631,18 +628,6 @@ private fun HomeScreen(
             BrandIcon(size = 240.dp)
             Spacer(Modifier.weight(1f))
             PrimaryButton(copy.playNow, onPlay)
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, SecondaryText.copy(alpha = 0.7f), CircleShape)
-                    .clickable { onReadFullRules(context) }
-                    .testTag("home-rules-link"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("?", color = SecondaryText, fontFamily = Poppins, fontSize = 15.sp)
-            }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton(copy.rulesAndMore, onRules, Modifier.weight(1f))
