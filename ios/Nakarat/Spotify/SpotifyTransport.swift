@@ -69,6 +69,7 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
 
     func play(uri: String) async -> Error? {
         guard let playerAPI = appRemote.playerAPI else {
+            recordDiagnostic("play playerAPI nil connected=\(appRemote.isConnected)")
             return SpotifyRemoteError.notConnected
         }
         return await withCheckedContinuation { continuation in
@@ -95,6 +96,7 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
 
     func resume() async throws {
         guard let playerAPI = appRemote.playerAPI else {
+            recordDiagnostic("resume playerAPI nil connected=\(appRemote.isConnected)")
             throw SpotifyRemoteError.notConnected
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -124,15 +126,23 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     }
 
     func fetchPlayerState() async -> PlaybackObservation? {
-        guard appRemote.isConnected, let playerAPI = appRemote.playerAPI else { return nil }
+        guard appRemote.isConnected else { return nil }
+        guard let playerAPI = appRemote.playerAPI else {
+            recordDiagnostic("playerState fetch playerAPI nil")
+            return nil
+        }
         return await withCheckedContinuation { continuation in
             let box = TransportResumeBox()
-            playerAPI.getPlayerState { result, _ in
+            playerAPI.getPlayerState { result, error in
                 guard box.claim() else { return }
+                if let error {
+                    self.recordDiagnostic("playerState fetch error \(error.localizedDescription)")
+                }
                 continuation.resume(returning: Self.observation(from: result))
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 guard box.claim() else { return }
+                self.recordDiagnostic("playerState fetch timeout")
                 continuation.resume(returning: nil)
             }
         }
@@ -141,13 +151,20 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     func subscribeToPlayerState() {
         guard !subscribedToPlayerState else { return }
         guard let playerAPI = appRemote.playerAPI else {
+            if appRemote.isConnected {
+                recordDiagnostic("playerState subscribe playerAPI nil")
+            }
             scheduleSubscribeRetry()
             return
         }
         subscribeAttempts = 0
         playerAPI.delegate = self
         subscribedToPlayerState = true
-        playerAPI.subscribe(toPlayerState: { _, _ in })
+        playerAPI.subscribe(toPlayerState: { _, error in
+            if let error {
+                self.recordDiagnostic("playerState subscribe error \(error.localizedDescription)")
+            }
+        })
     }
 
     private var subscribedToPlayerState = false
@@ -171,6 +188,12 @@ final class SpotifyAppRemoteTransport: NSObject, SpotifyTransport {
     func authorizationFailed(from url: URL) -> Bool {
         let parameters = appRemote.authorizationParameters(from: url)
         return parameters?[SPTAppRemoteErrorDescriptionKey] != nil
+    }
+
+    private func recordDiagnostic(_ message: String) {
+        Task { @MainActor in
+            PlaybackDiagnostics.shared.record(message)
+        }
     }
 
     private static func observation(from result: Any?) -> PlaybackObservation? {

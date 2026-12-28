@@ -14,6 +14,8 @@ data class PlaybackTiming(
     val playCallbackTimeoutMs: Long = 4_000L,
     /** Ignore paused samples only inside this window after play. */
     val settleMs: Long = 1_500L,
+    /** After a cold-wake connect, wait this long for the first player state before treating the socket as silent. */
+    val stateReadyMs: Long = 1_500L,
 ) {
     companion object {
         val production = PlaybackTiming()
@@ -27,6 +29,7 @@ data class PlaybackTiming(
             pollMs = 20L,
             playCallbackTimeoutMs = 800L,
             settleMs = 400L,
+            stateReadyMs = 300L,
         )
     }
 }

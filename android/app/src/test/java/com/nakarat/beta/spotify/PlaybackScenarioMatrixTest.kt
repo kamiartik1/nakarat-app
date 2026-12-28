@@ -34,7 +34,7 @@ class PlaybackScenarioMatrixTest {
         session.controller.handleScan(url(trackA))
         assertPlaying(session, trackA)
         assertEquals(listOf("spotify:track:$trackA"), session.fake.authorizeURIs)
-        assertEquals("spotify:track:$trackA", session.fake.playURIs.last())
+        assertEquals("spotify:track:$trackA", session.fake.currentURI)
     }
 
     @Test

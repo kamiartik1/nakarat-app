@@ -46,6 +46,10 @@ final class FakeSpotifyTransport: SpotifyTransport {
     var hideDuration = false
     /// When set, fetch and events report this observation instead of the live one.
     var forcedObservation: PlaybackObservation?
+    /// Successful connects that look connected but never deliver player state, and whose play/resume calls fail.
+    var deadConnectionsRemaining = 0
+    private(set) var connectionIsDead = false
+    private(set) var disconnectCount = 0
     private(set) var playCallbackFinished = false
     private(set) var subscribeCount = 0
     private var subscribed = false
@@ -79,15 +83,30 @@ final class FakeSpotifyTransport: SpotifyTransport {
         }
         isConnected = true
         subscribed = false
+        if deadConnectionsRemaining > 0 {
+            deadConnectionsRemaining -= 1
+            connectionIsDead = true
+        } else {
+            connectionIsDead = false
+        }
         onConnected?()
-        publishState()
+        if !connectionIsDead {
+            publishState()
+        }
     }
 
     func disconnect() {
+        disconnectCount += 1
         freezePosition()
         isConnected = false
         subscribed = false
+        connectionIsDead = false
         onDisconnected?()
+    }
+
+    /// Mark the current socket dead without dropping `isConnected`, matching a half-open App Remote session.
+    func markConnectionDead() {
+        connectionIsDead = true
     }
 
     func authorizeAndPlayURI(_ uri: String) async -> Bool {
@@ -100,13 +119,21 @@ final class FakeSpotifyTransport: SpotifyTransport {
         if wakeStartsRequestedTrack {
             startTrack(uri)
         }
-        publishState()
+        if !withholdsPlayerState {
+            publishState()
+        }
         return true
     }
 
     func play(uri: String) async -> Error? {
         playURIs.append(uri)
         playCallbackFinished = false
+        if connectionIsDead {
+            playCallbackFinished = true
+            return NSError(domain: "fake.spotify", code: -2000, userInfo: [
+                NSLocalizedDescriptionKey: "The request failed.",
+            ])
+        }
         if playStartDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: playStartDelayNanoseconds)
         }
@@ -173,12 +200,22 @@ final class FakeSpotifyTransport: SpotifyTransport {
 
     func resume() async throws {
         resumeCount += 1
+        if connectionIsDead {
+            throw NSError(domain: "fake.spotify", code: -2000, userInfo: [
+                NSLocalizedDescriptionKey: "The request failed.",
+            ])
+        }
         isPaused = false
         positionAnchorAt = Date()
         publishState()
     }
 
     func seekToStart() async throws {
+        if connectionIsDead {
+            throw NSError(domain: "fake.spotify", code: -2000, userInfo: [
+                NSLocalizedDescriptionKey: "The request failed.",
+            ])
+        }
         positionAnchorMs = 0
         positionAnchorAt = Date()
         publishState()
@@ -192,7 +229,9 @@ final class FakeSpotifyTransport: SpotifyTransport {
         guard !subscribed else { return }
         subscribed = true
         subscribeCount += 1
-        publishState()
+        if !connectionIsDead {
+            publishState()
+        }
     }
 
     func accessToken(from url: URL) -> String? {
@@ -206,7 +245,13 @@ final class FakeSpotifyTransport: SpotifyTransport {
         url.absoluteString.contains("error=")
     }
 
+    /// Dead or not-yet-connected cold wake must not leak player state, matching the real-device log.
+    private var withholdsPlayerState: Bool {
+        connectionIsDead || (deadConnectionsRemaining > 0 && !isConnected)
+    }
+
     func observation() -> PlaybackObservation? {
+        if withholdsPlayerState { return nil }
         if let forcedObservation { return forcedObservation }
         guard !suppressPlayerState, let currentURI else { return nil }
         let elapsed = Date().timeIntervalSince(playStartedAt) * 1_000_000_000
@@ -251,7 +296,7 @@ final class FakeSpotifyTransport: SpotifyTransport {
     }
 
     private func publishState() {
-        guard let observation = observation() else { return }
+        guard !withholdsPlayerState, let observation = observation() else { return }
         deliver(observation)
     }
 

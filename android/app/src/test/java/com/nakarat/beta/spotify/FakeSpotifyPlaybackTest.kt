@@ -134,6 +134,54 @@ class FakeSpotifyPlaybackTest {
     }
 
     @Test
+    fun coldWakeDeadConnectionReconnectsAndConfirmsWithoutPlaybackBanner() = runBlocking {
+        val fake = killedFake()
+        fake.deadConnectionsRemaining = 1
+        val remote = remote(fake)
+        val controller = ScanPlaybackController(remote, ScanDebouncer())
+        controller.demoMode = false
+        controller.screen = ScanScreen.SCANNER
+
+        controller.handleScan("https://open.spotify.com/track/$trackA")
+
+        assertEquals(listOf("spotify:track:$trackA"), fake.authorizeURIs)
+        assertTrue(fake.disconnectCount >= 1)
+        assertTrue(fake.connectCount >= 2)
+        assertFalse(fake.connectionIsDead)
+        assertTrue(fake.isConnected)
+        assertEquals("spotify:track:$trackA", fake.currentURI)
+        assertFalse(fake.isPaused)
+        assertTrue(remote.isPlayingRequestedTrack)
+        assertTrue(remote.snapshot.value.isPlaying)
+        assertTrue(remote.snapshot.value.durationMs > 0)
+        assertEquals(ScanScreen.PLAYER, controller.screen)
+        assertNull(controller.error)
+        assertTrue(controller.player.isPlaying)
+        assertTrue(controller.player.durationMs > 0)
+        assertEquals(PlaybackPhase.PLAYING, remote.phase.value)
+        assertFalse(ColdStartPlaybackMachine.mayShowPlaybackError(remote.phase.value))
+    }
+
+    @Test
+    fun resumeOnDeadConnectionReconnectsAndKeepsPlaying() = runBlocking {
+        val fake = connectedFake()
+        val remote = remote(fake)
+        fake.connect()
+        remote.play(trackA)
+        remote.pause()
+        fake.markConnectionDead()
+
+        remote.resume()
+
+        assertTrue(fake.disconnectCount >= 1)
+        assertFalse(fake.connectionIsDead)
+        assertTrue(fake.isConnected)
+        assertFalse(fake.isPaused)
+        assertTrue(remote.snapshot.value.isPlaying)
+        assertTrue(remote.isPlayingRequestedTrack)
+    }
+
+    @Test
     fun secondScanWhileConnectedPlaysImmediately() = runBlocking {
         val fake = connectedFake()
         val remote = remote(fake)

@@ -16,6 +16,8 @@ struct PlaybackTiming: Equatable {
     var playCallbackTimeoutSeconds: Double = 4.0
     /// Ignore paused samples only inside this window after play.
     var settleSeconds: Double = 1.5
+    /// After a cold-wake connect, wait this long for the first player state before treating the socket as silent.
+    var stateReadySeconds: Double = 1.5
 
     static let production = PlaybackTiming()
 
@@ -28,6 +30,7 @@ struct PlaybackTiming: Equatable {
         statePollSeconds: 0.6,
         pollNanoseconds: 20_000_000,
         playCallbackTimeoutSeconds: 0.8,
-        settleSeconds: 0.4
+        settleSeconds: 0.4,
+        stateReadySeconds: 0.3
     )
 }

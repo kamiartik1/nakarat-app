@@ -124,7 +124,11 @@ class SpotifyAppRemoteTransport(
     }
 
     override suspend fun play(uri: String): Exception? {
-        val player = remote?.playerApi ?: return SpotifyRemoteException(SpotifyRemoteError.NOT_CONNECTED)
+        val player = remote?.playerApi
+        if (player == null) {
+            PlaybackDiagnostics.record("play playerAPI nil connected=$isConnected")
+            return SpotifyRemoteException(SpotifyRemoteError.NOT_CONNECTED)
+        }
         return awaitCall {
             player.play(uri)
                 .setResultCallback { resume(null) }
@@ -142,7 +146,11 @@ class SpotifyAppRemoteTransport(
     }
 
     override suspend fun resume() {
-        val player = remote?.playerApi ?: throw SpotifyRemoteException(SpotifyRemoteError.NOT_CONNECTED)
+        val player = remote?.playerApi
+        if (player == null) {
+            PlaybackDiagnostics.record("resume playerAPI nil connected=$isConnected")
+            throw SpotifyRemoteException(SpotifyRemoteError.NOT_CONNECTED)
+        }
         val error = awaitCall {
             player.resume()
                 .setResultCallback { resume(null) }
@@ -162,28 +170,47 @@ class SpotifyAppRemoteTransport(
     }
 
     override suspend fun fetchPlayerState(): PlaybackObservation? {
-        val player = remote?.playerApi ?: return null
         if (!isConnected) return null
-        return withTimeoutOrNull(1_200L) {
+        val player = remote?.playerApi
+        if (player == null) {
+            PlaybackDiagnostics.record("playerState fetch playerAPI nil")
+            return null
+        }
+        val observed = withTimeoutOrNull(1_200L) {
             suspendCancellableCoroutine { continuation ->
                 player.getPlayerState()
                     .setResultCallback { state ->
                         if (continuation.isActive) continuation.resume(observation(state))
                     }
-                    .setErrorCallback {
+                    .setErrorCallback { error ->
+                        PlaybackDiagnostics.record("playerState fetch error ${error.message}")
                         if (continuation.isActive) continuation.resume(null)
                     }
             }
         }
+        if (observed == null) {
+            PlaybackDiagnostics.record("playerState fetch timeout")
+        }
+        return observed
     }
 
     override fun subscribeToPlayerState() {
         if (subscribedToPlayerState) return
-        val playerApi = remote?.playerApi ?: return
-        subscribedToPlayerState = true
-        playerApi.subscribeToPlayerState().setEventCallback { state ->
-            observation(state)?.let { onPlayerState?.invoke(it) }
+        val playerApi = remote?.playerApi
+        if (playerApi == null) {
+            if (isConnected) {
+                PlaybackDiagnostics.record("playerState subscribe playerAPI nil")
+            }
+            return
         }
+        subscribedToPlayerState = true
+        playerApi.subscribeToPlayerState()
+            .setEventCallback { state ->
+                observation(state)?.let { onPlayerState?.invoke(it) }
+            }
+            .setErrorCallback { error ->
+                PlaybackDiagnostics.record("playerState subscribe error ${error.message}")
+            }
     }
 
     override fun accessToken(fromUri: String): String? {

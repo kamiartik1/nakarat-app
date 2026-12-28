@@ -328,7 +328,35 @@ class SpotifyRemote(
             }
         }
         PlaybackDiagnostics.record("resume sent by user")
-        transport.resume()
+        try {
+            transport.resume()
+        } catch (error: Exception) {
+            PlaybackDiagnostics.record("resume error ${error.message}")
+            if (serialNow != commandSerial) return
+            // A cold-wake socket can report connected while player API calls fail immediately.
+            dropConnection()
+            val connected = connectAndWait(timing.connectRetryMs)
+            if (!connected) throw error
+            subscribeOnce()
+            transport.fetchPlayerState()?.let { observation ->
+                apply(observation, serialNow)
+                val requested = requestedTrackURI
+                if (!observation.isPaused && requested != null &&
+                    PlaybackReconciler.sameTrack(observation.trackURI, requested)
+                ) {
+                    if (serialNow == commandSerial) {
+                        progressClock.resync(
+                            positionMs = _snapshot.value.progressMs,
+                            durationMs = _snapshot.value.durationMs,
+                            playing = true,
+                        )
+                        tickProgress()
+                    }
+                    return
+                }
+            }
+            transport.resume()
+        }
         if (serialNow != commandSerial) return
         transport.fetchPlayerState()?.let { apply(it, serialNow) }
         if (serialNow == commandSerial) {
@@ -348,7 +376,16 @@ class SpotifyRemote(
                 throw SpotifyRemoteException(SpotifyRemoteError.NOT_CONNECTED)
             }
         }
-        transport.seekToStart()
+        try {
+            transport.seekToStart()
+        } catch (error: Exception) {
+            PlaybackDiagnostics.record("restart error ${error.message}")
+            dropConnection()
+            val connected = connectAndWait(timing.connectRetryMs)
+            if (!connected) throw error
+            subscribeOnce()
+            transport.seekToStart()
+        }
         if (!_snapshot.value.isPlaying) {
             resume()
         }
@@ -467,17 +504,23 @@ class SpotifyRemote(
                 advance(PlaybackEvent.PlayCallbackFailed)
             }
             _phase.value = PlaybackPhase.CONFIRMING_PLAYBACK
-            val window = if (lastCallbackFailed) timing.failureWindowMs else timing.confirmMs
+            // A silent socket never delivers player state. Do not spend the full failure window on it.
+            val silent = lastCallbackFailed && lastObservation == null
+            val window = when {
+                silent -> timing.confirmMs
+                lastCallbackFailed -> timing.failureWindowMs
+                else -> timing.confirmMs
+            }
             val confirmed = waitForRequestedTrack(uri, window)
             if (confirmed || isPlayingRequestedTrack) {
                 return
             }
             if (attempt == PlaybackReconciler.MAX_ATTEMPTS) break
 
-            if (transport.isConnected) {
-                transport.disconnect()
+            if (silent) {
+                PlaybackDiagnostics.record("reconnect silent connection")
             }
-            _isConnected.value = false
+            dropConnection()
             if (connectAndWait(timing.connectRetryMs)) {
                 subscribeOnce()
                 continue
@@ -516,15 +559,34 @@ class SpotifyRemote(
                     advance(PlaybackEvent.ConnectSucceeded)
                     subscribeOnce()
                     transport.returnToForeground()
+                    // Wake may already have started this track. Read player state before sending play again.
+                    if (adoptWakePlaybackIfReady(uri)) {
+                        return
+                    }
+                    if (lastObservation == null) {
+                        PlaybackDiagnostics.record("reconnect silent connection")
+                        dropConnection()
+                        delay(timing.pollMs)
+                        continue
+                    }
                     _phase.value = PlaybackPhase.ISSUING_PLAY
                     PlaybackDiagnostics.record("playUri sent $uri")
                     val error = playUntilConfirmedOrCallback(uri)
                     PlaybackDiagnostics.record(
                         if (error == null) "playUri callback ok" else "playUri callback error ${error.message}",
                     )
-                    val window = if (error != null) timing.failureWindowMs else timing.confirmMs
+                    val silent = error != null && lastObservation == null
+                    val window = when {
+                        silent -> timing.confirmMs
+                        error != null -> timing.failureWindowMs
+                        else -> timing.confirmMs
+                    }
                     if (waitForRequestedTrack(uri, window)) {
                         return
+                    }
+                    if (silent || error != null) {
+                        PlaybackDiagnostics.record("reconnect after play failed")
+                        dropConnection()
                     }
                 }
                 delay(timing.pollMs)
@@ -541,6 +603,40 @@ class SpotifyRemote(
         } finally {
             authorizeInFlight = false
         }
+    }
+
+    /// After wake, accept playback only when player state already shows the scanned track.
+    private suspend fun adoptWakePlaybackIfReady(uri: String): Boolean {
+        val deadline = System.currentTimeMillis() + timing.stateReadyMs
+        while (System.currentTimeMillis() < deadline) {
+            val observation = transport.fetchPlayerState()
+            if (observation != null) {
+                apply(observation)
+                if (isPlaybackStarted(uri)) return true
+                if (PlaybackReconciler.sameTrack(observation.trackURI, uri) && observation.isPaused) {
+                    PlaybackDiagnostics.record("wake loaded requested track paused")
+                    return try {
+                        transport.resume()
+                        waitForRequestedTrack(uri, timing.confirmMs)
+                    } catch (error: Exception) {
+                        PlaybackDiagnostics.record("wake resume error ${error.message}")
+                        false
+                    }
+                }
+                // A different URI is not this card. The caller issues play for the scanned track.
+                return false
+            }
+            delay(timing.pollMs)
+        }
+        return isPlaybackStarted(uri)
+    }
+
+    private fun dropConnection() {
+        if (transport.isConnected) {
+            transport.disconnect()
+        }
+        _isConnected.value = false
+        subscribed = false
     }
 
     private suspend fun connectAndWait(timeoutMs: Long, showAuthView: Boolean = false): Boolean {

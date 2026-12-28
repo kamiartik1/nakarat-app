@@ -28,7 +28,7 @@ final class PlaybackScenarioMatrixTests: XCTestCase {
         try await waitUntilPlaying(session)
 
         XCTAssertEqual(session.fake.authorizeURIs, ["spotify:track:\(trackA)"])
-        XCTAssertEqual(session.fake.playURIs.last, "spotify:track:\(trackA)")
+        XCTAssertEqual(session.fake.currentURI, "spotify:track:\(trackA)")
         XCTAssertFalse(session.fake.isPaused)
         XCTAssertTrue(session.model.player.isPlaying)
         XCTAssertNil(session.model.error)

@@ -352,7 +352,29 @@ final class SpotifyRemote: ObservableObject {
             }
         }
         PlaybackDiagnostics.shared.record("resume sent by user")
-        try await transport.resume()
+        do {
+            try await transport.resume()
+        } catch {
+            PlaybackDiagnostics.shared.record("resume error \(error.localizedDescription)")
+            guard serialNow == commandSerial else { return }
+            // A cold-wake socket can report connected while playerAPI calls fail immediately.
+            dropConnection()
+            let connected = await connectAndWait(timeoutSeconds: timing.connectRetrySeconds)
+            guard connected else { throw error }
+            subscribeOnce()
+            if let observation = await transport.fetchPlayerState() {
+                apply(observation, serial: serialNow)
+                if !observation.isPaused,
+                   let requested = requestedTrackURI,
+                   PlaybackReconciler.sameTrack(observation.trackURI, requested) {
+                    if serialNow == commandSerial {
+                        snapshot.isPlaying = true
+                    }
+                    return
+                }
+            }
+            try await transport.resume()
+        }
         guard serialNow == commandSerial else { return }
         if let observation = await transport.fetchPlayerState() {
             apply(observation, serial: serialNow)
@@ -369,7 +391,16 @@ final class SpotifyRemote: ObservableObject {
                 throw SpotifyRemoteError.notConnected
             }
         }
-        try await transport.seekToStart()
+        do {
+            try await transport.seekToStart()
+        } catch {
+            PlaybackDiagnostics.shared.record("restart error \(error.localizedDescription)")
+            dropConnection()
+            let connected = await connectAndWait(timeoutSeconds: timing.connectRetrySeconds)
+            guard connected else { throw error }
+            subscribeOnce()
+            try await transport.seekToStart()
+        }
         if snapshot.isPlaying == false {
             try await resume()
         }
@@ -508,18 +539,20 @@ final class SpotifyRemote: ObservableObject {
             lastCallbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
             if isPlaybackConfirmed { return }
             phase = .confirmingPlayback
-            let window = lastCallbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
+            // A silent socket never delivers player state. Do not spend the full failure window on it.
+            let silent = lastCallbackFailed && lastObservation == nil
+            let window = silent ? timing.confirmSeconds : (lastCallbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds)
             let confirmed = await waitForPlaybackStarted(uri, timeoutSeconds: window)
             if confirmed || isPlayingRequestedTrack {
                 return
             }
             if attempt == PlaybackReconciler.maxAttempts { break }
 
-            // A dropped connection after play-uri is common. Reconnect, and wake if Spotify died.
-            if transport.isConnected {
-                transport.disconnect()
+            // A dropped or silent connection after play-uri is common. Reconnect, and wake if Spotify died.
+            if silent {
+                PlaybackDiagnostics.shared.record("reconnect silent connection")
             }
-            isConnected = false
+            dropConnection()
             if await connectAndWait(timeoutSeconds: timing.connectRetrySeconds) {
                 subscribeOnce()
                 continue
@@ -605,17 +638,35 @@ final class SpotifyRemote: ObservableObject {
             if await connectAndWait(timeoutSeconds: timing.connectRetrySeconds) {
                 advance(.connectSucceeded)
                 subscribeOnce()
-                refreshSnapshot()
+                // authorizeAndPlayURI may already have started this track. Read player state
+                // before sending play again, so a cold start does not collide with Spotify.
+                if await adoptWakePlaybackIfReady(uri, epoch: epoch) {
+                    return
+                }
+                if lastObservation == nil {
+                    // Connected, but the first socket never reported player state.
+                    PlaybackDiagnostics.shared.record("reconnect silent connection")
+                    dropConnection()
+                    try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+                    continue
+                }
                 phase = .issuingPlay
-                // Wake may already have started the URI. Still issue play so this scan owns the track.
+                // Wake started a different track, or the requested track is not playing yet.
                 let callbackFailed = await playUntilConfirmedOrCallback(uri, epoch: epoch)
-                let playingAfterRetry = isPlaybackConfirmed
+                if isPlaybackConfirmed {
+                    return
+                }
+                let silent = callbackFailed && lastObservation == nil
                 let playingAfterWait = await waitForPlaybackStarted(
                     uri,
-                    timeoutSeconds: callbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds
+                    timeoutSeconds: silent ? timing.confirmSeconds : (callbackFailed ? timing.failureWindowSeconds : timing.confirmSeconds)
                 )
-                if playingAfterRetry || playingAfterWait {
+                if playingAfterWait || isPlaybackConfirmed {
                     return
+                }
+                if silent || callbackFailed {
+                    PlaybackDiagnostics.shared.record("reconnect after play failed")
+                    dropConnection()
                 }
             }
             try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
@@ -629,6 +680,39 @@ final class SpotifyRemote: ObservableObject {
         if isStale(epoch) { return }
         advance(.retriesExhausted)
         throw SpotifyRemoteError.notConnected
+    }
+
+    /// After wake, accept playback only when player state already shows the scanned track.
+    private func adoptWakePlaybackIfReady(_ uri: String, epoch: Int) async -> Bool {
+        let deadline = Date().addingTimeInterval(timing.stateReadySeconds)
+        while Date() < deadline {
+            if isStale(epoch) { return false }
+            if let observation = await transport.fetchPlayerState() {
+                apply(observation)
+                if isPlaybackStarted(uri) { return true }
+                if PlaybackReconciler.sameTrack(observation.trackURI, uri), observation.isPaused {
+                    PlaybackDiagnostics.shared.record("wake loaded requested track paused")
+                    do {
+                        try await transport.resume()
+                    } catch {
+                        PlaybackDiagnostics.shared.record("wake resume error \(error.localizedDescription)")
+                        return false
+                    }
+                    return await waitForPlaybackStarted(uri, timeoutSeconds: timing.confirmSeconds)
+                }
+                // A different URI is not this card. The caller issues play for the scanned track.
+                return false
+            }
+            try? await Task.sleep(nanoseconds: timing.pollNanoseconds)
+        }
+        return isPlaybackStarted(uri)
+    }
+
+    private func dropConnection() {
+        if transport.isConnected {
+            transport.disconnect()
+        }
+        isConnected = false
     }
 
     private func finishWakeIfNeeded() async {

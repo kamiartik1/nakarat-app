@@ -41,6 +41,12 @@ class FakeSpotifyTransport : SpotifyTransport {
     var pausedAfterPlayMs = 0L
     var durationDelayMs = 0L
     var hideDuration = false
+    /** Successful connects that look connected but never deliver player state, and whose play/resume calls fail. */
+    var deadConnectionsRemaining = 0
+    var connectionIsDead = false
+        private set
+    var disconnectCount = 0
+        private set
     private var previousURI: String? = null
     private var playStartedAt = 0L
     var subscribeCount = 0
@@ -71,15 +77,29 @@ class FakeSpotifyTransport : SpotifyTransport {
         }
         isConnected = true
         subscribed = false
+        if (deadConnectionsRemaining > 0) {
+            deadConnectionsRemaining -= 1
+            connectionIsDead = true
+        } else {
+            connectionIsDead = false
+        }
         onConnected?.invoke()
-        publishState()
+        if (!connectionIsDead) {
+            publishState()
+        }
     }
 
     override fun disconnect() {
+        disconnectCount += 1
         positionAnchorMs = currentPosition()
         isConnected = false
         subscribed = false
+        connectionIsDead = false
         onDisconnected?.invoke()
+    }
+
+    fun markConnectionDead() {
+        connectionIsDead = true
     }
 
     override suspend fun authorizeAndPlayURI(uri: String): Boolean {
@@ -92,12 +112,17 @@ class FakeSpotifyTransport : SpotifyTransport {
         if (wakeStartsRequestedTrack) {
             startTrack(uri)
         }
-        publishState()
+        if (!withholdsPlayerState()) {
+            publishState()
+        }
         return true
     }
 
     override suspend fun play(uri: String): Exception? {
         playURIs.add(uri)
+        if (connectionIsDead) {
+            return Exception("The request failed.")
+        }
         if (playStartDelayMs > 0) {
             kotlinx.coroutines.delay(playStartDelayMs)
         }
@@ -141,12 +166,18 @@ class FakeSpotifyTransport : SpotifyTransport {
 
     override suspend fun resume() {
         resumeCount += 1
+        if (connectionIsDead) {
+            throw Exception("The request failed.")
+        }
         positionAnchorAt = System.currentTimeMillis()
         isPaused = false
         publishState()
     }
 
     override suspend fun seekToStart() {
+        if (connectionIsDead) {
+            throw Exception("The request failed.")
+        }
         positionAnchorMs = 0
         positionAnchorAt = System.currentTimeMillis()
         isPaused = false
@@ -167,7 +198,9 @@ class FakeSpotifyTransport : SpotifyTransport {
         if (subscribed) return
         subscribed = true
         subscribeCount += 1
-        publishState()
+        if (!connectionIsDead) {
+            publishState()
+        }
     }
 
     fun emit(observation: PlaybackObservation) {
@@ -183,7 +216,11 @@ class FakeSpotifyTransport : SpotifyTransport {
 
     override fun authorizationFailed(fromUri: String): Boolean = fromUri.contains("error=")
 
+    private fun withholdsPlayerState(): Boolean =
+        connectionIsDead || (deadConnectionsRemaining > 0 && !isConnected)
+
     fun observation(): PlaybackObservation? {
+        if (withholdsPlayerState()) return null
         forcedObservation?.let { return it }
         if (suppressPlayerState) return null
         // Relink override applies only after this fake has started a track.
@@ -224,6 +261,7 @@ class FakeSpotifyTransport : SpotifyTransport {
     }
 
     private fun publishState() {
+        if (withholdsPlayerState()) return
         observation()?.let { deliver(it) }
     }
 

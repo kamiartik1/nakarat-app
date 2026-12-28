@@ -358,6 +358,61 @@ final class FakeSpotifyPlaybackTests: XCTestCase {
         XCTAssertEqual(HiddenPlayerLogic.formatTime(model.player.durationMs), "3:28")
     }
 
+    func testColdWakeDeadConnectionReconnectsAndConfirmsWithoutPlaybackBanner() async {
+        let fake = FakeSpotifyTransport()
+        fake.isKilled = true
+        fake.accessToken = "saved-token"
+        fake.deadConnectionsRemaining = 1
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        let model = AppModel(spotify: remote)
+        model.demoMode = false
+        model.screen = .scanner
+        model.debouncer.reset()
+
+        model.handleScan("https://open.spotify.com/track/\(trackA)")
+        let deadline = Date().addingTimeInterval(4)
+        while (model.screen != .player || !remote.isPlayingRequestedTrack || model.player.durationMs == 0) && model.error == nil && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertEqual(fake.authorizeURIs, ["spotify:track:\(trackA)"])
+        XCTAssertGreaterThanOrEqual(fake.disconnectCount, 1)
+        XCTAssertGreaterThanOrEqual(fake.connectCount, 2)
+        XCTAssertFalse(fake.connectionIsDead)
+        XCTAssertTrue(fake.isConnected)
+        XCTAssertEqual(fake.currentURI, "spotify:track:\(trackA)")
+        XCTAssertFalse(fake.isPaused)
+        XCTAssertTrue(remote.isPlayingRequestedTrack)
+        XCTAssertTrue(remote.snapshot.isPlaying)
+        XCTAssertGreaterThan(remote.snapshot.durationMs, 0)
+        XCTAssertEqual(model.screen, .player)
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.player.isPlaying)
+        XCTAssertGreaterThan(model.player.durationMs, 0)
+        XCTAssertEqual(remote.phase, .playing)
+        XCTAssertFalse(ColdStartPlaybackMachine.mayShowPlaybackError(remote.phase))
+    }
+
+    func testResumeOnDeadConnectionReconnectsAndKeepsPlaying() async throws {
+        let fake = FakeSpotifyTransport()
+        fake.accessToken = "saved-token"
+        let remote = SpotifyRemote(transport: fake, timing: .testing, accessToken: "saved-token")
+        fake.connect()
+        try await waitUntilConnected(fake)
+        try await remote.play(trackId: trackA)
+        try await remote.pause()
+        fake.markConnectionDead()
+
+        try await remote.resume()
+
+        XCTAssertGreaterThanOrEqual(fake.disconnectCount, 1)
+        XCTAssertFalse(fake.connectionIsDead)
+        XCTAssertTrue(fake.isConnected)
+        XCTAssertFalse(fake.isPaused)
+        XCTAssertTrue(remote.snapshot.isPlaying)
+        XCTAssertTrue(remote.isPlayingRequestedTrack)
+    }
+
     func testSecondScanWhileConnectedPlaysImmediately() async throws {
         let fake = FakeSpotifyTransport()
         fake.accessToken = "saved-token"
