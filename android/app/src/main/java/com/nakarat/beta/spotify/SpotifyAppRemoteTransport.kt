@@ -112,6 +112,10 @@ class SpotifyAppRemoteTransport(
     }
 
     override fun returnToForeground() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { returnToForeground() }
+            return
+        }
         val back = Intent(appContext, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or

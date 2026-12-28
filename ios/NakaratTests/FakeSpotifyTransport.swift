@@ -3,6 +3,7 @@ import Foundation
 
 /// In-memory Spotify used by the scan-to-play simulation tests.
 /// Position advances while playing, freezes on pause, and resets when a new track starts.
+@MainActor
 final class FakeSpotifyTransport: SpotifyTransport {
     var isConnected = false
     var accessToken: String?

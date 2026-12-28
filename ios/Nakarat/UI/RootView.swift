@@ -600,7 +600,9 @@ struct ScannerScreen: View {
                     model.handleScan(value)
                 },
                 onAuthorization: { granted in
-                    model.cameraAuthorizationChanged(granted)
+                    DispatchQueue.main.async {
+                        model.cameraAuthorizationChanged(granted)
+                    }
                 }
             )
             .ignoresSafeArea()
@@ -676,7 +678,9 @@ struct ScannerScreen: View {
             .padding(.top, 12)
         }
         .onAppear {
-            model.refreshCameraPermission()
+            DispatchQueue.main.async {
+                model.refreshCameraPermission()
+            }
         }
     }
 }
@@ -814,8 +818,10 @@ struct PlayerScreen: View {
             .padding(.top, 12)
         }
         .onAppear {
-            if !model.demoMode {
-                model.resyncHiddenPlayer()
+            DispatchQueue.main.async {
+                if !model.demoMode {
+                    model.resyncHiddenPlayer()
+                }
             }
         }
     }

@@ -6,6 +6,17 @@ final class PlayerFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testAppLaunchesToAVisibleRootScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+
+        let play = app.buttons["home-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8), "Home did not appear after launch")
+        XCTAssertTrue(app.staticTexts["home-version"].waitForExistence(timeout: 2))
+        XCTAssertTrue(play.isHittable)
+    }
+
     func testPauseProgressAndRescanResetOnTheRealPlayerScreen() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]

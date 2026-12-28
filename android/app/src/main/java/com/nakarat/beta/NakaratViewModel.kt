@@ -647,7 +647,14 @@ class NakaratViewModel(application: Application) : AndroidViewModel(application)
             Uri.parse("https://play.google.com/store/apps/details?id=com.spotify.music"),
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         val app = getApplication<Application>()
-        runCatching { app.startActivity(market) }.onFailure { runCatching { app.startActivity(web) } }
+        val launch: () -> Unit = {
+            runCatching { app.startActivity(market) }.onFailure { runCatching { app.startActivity(web) } }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            launch()
+        } else {
+            android.os.Handler(android.os.Looper.getMainLooper()).post(launch)
+        }
     }
 
     private fun recordAuthFailure(raw: String?, installed: Boolean = true) {

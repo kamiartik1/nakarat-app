@@ -74,7 +74,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     func refreshAuthorization() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            onAuthorization?(true)
+            publishAuthorization(true)
             configureAndStart()
         case .notDetermined:
             guard !requestingAccess else { return }
@@ -82,14 +82,21 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
                     self?.requestingAccess = false
-                    self?.onAuthorization?(granted)
+                    self?.publishAuthorization(granted)
                     if granted {
                         self?.configureAndStart()
                     }
                 }
             }
         default:
-            onAuthorization?(false)
+            publishAuthorization(false)
+        }
+    }
+
+    /// Camera permission callbacks can arrive while SwiftUI is updating the scanner.
+    private func publishAuthorization(_ granted: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onAuthorization?(granted)
         }
     }
 

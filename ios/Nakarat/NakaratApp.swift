@@ -17,7 +17,10 @@ struct NakaratApp: App {
                     model.handleOpenURL(url)
                 }
                 .onChangeCompat(of: scenePhase) { phase in
-                    model.scenePhaseChanged(phase)
+                    // onChange can run during a view update. Apply the phase on the next turn.
+                    DispatchQueue.main.async {
+                        model.scenePhaseChanged(phase)
+                    }
                 }
         }
     }

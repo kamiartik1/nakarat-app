@@ -90,24 +90,25 @@ final class SpotifyRemote: ObservableObject {
 
     private func superInit(accessToken: String?) {
         transport.onConnected = { [weak self] in
-            Task { @MainActor in
+            // Defer published state until after the current SwiftUI update.
+            DispatchQueue.main.async {
                 PlaybackDiagnostics.shared.record("connect")
                 self?.handleConnected()
             }
         }
         transport.onConnectFailed = { [weak self] in
-            Task { @MainActor in
+            DispatchQueue.main.async {
                 self?.handleConnectFailed()
             }
         }
         transport.onDisconnected = { [weak self] in
-            Task { @MainActor in
+            DispatchQueue.main.async {
                 PlaybackDiagnostics.shared.record("disconnect")
                 self?.isConnected = false
             }
         }
         transport.onPlayerState = { [weak self] observation in
-            Task { @MainActor in
+            DispatchQueue.main.async {
                 self?.apply(observation)
             }
         }
@@ -157,6 +158,7 @@ final class SpotifyRemote: ObservableObject {
             advance(.wakeRejected)
             return
         }
+        // SpotifyRemote is main-actor isolated. The session manager opens URLs through UIKit.
         _ = sessionManager?.application(UIApplication.shared, open: url, options: [:])
     }
 
@@ -907,6 +909,7 @@ final class SpotifyRemote: ObservableObject {
 
     private static func isSpotifyInstalled() -> Bool {
         guard let url = URL(string: "spotify:") else { return false }
+        // canOpenURL is a UIKit call and this type only runs on the main actor.
         return UIApplication.shared.canOpenURL(url)
     }
 

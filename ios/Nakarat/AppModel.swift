@@ -164,6 +164,7 @@ final class AppModel: ObservableObject {
 
     func openSpotifyStore() {
         guard let url = URL(string: "https://apps.apple.com/app/spotify-music-and-podcasts/id324684580") else { return }
+        // AppModel is main-actor isolated, so this UIKit open stays on the main thread.
         UIApplication.shared.open(url)
     }
 
